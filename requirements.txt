@@ -2,5 +2,5 @@
 ansible-core>=2.19,<2.22
 molecule>=26.11.0,<27.0.0
 molecule-plugins[docker]>=26.11.0,<27
-ansible-lint>=26.11,<27
+ansible-lint>=26.11.1,<27
 yamllint>=1.38.0,<2.0.0
