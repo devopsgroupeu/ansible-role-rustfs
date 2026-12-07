@@ -1,0 +1,92 @@
+---
+# Buckets and IAM users on one container: SNSD (one tmpfs drive mounted by
+# prepare) with generated TLS. converge creates three buckets and two users,
+# each with a policy limited to its own bucket; idempotence proves a second
+# run changes nothing and check proves a check-mode run reports nothing.
+# verify proves each user reads and writes only its own bucket, a changed
+# user secret is applied once, a policy and an attachment changed by hand
+# are put back, and the module result never holds a secret.
+
+dependency:
+  name: galaxy
+
+driver:
+  name: docker
+
+platforms:
+  - name: rustfs-buckets
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-debian12}-ansible:latest"
+    pre_build_image: true
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    command: ""
+    groups:
+      - rustfs
+
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: "${MOLECULE_PROJECT_DIRECTORY}/.."
+    # Run without top-level fact variables (the ansible-core 2.24 default) to
+    # prove the role only reads ansible_facts.
+    ANSIBLE_INJECT_FACT_VARS: "False"
+  config_options:
+    defaults:
+      interpreter_python: auto_silent
+      callbacks_enabled: profile_tasks, timer
+      stdout_callback: default
+    connection:
+      # One docker exec per module instead of several (temp dir, transfer,
+      # run, clean up): about a third faster, same results.
+      pipelining: true
+  inventory:
+    hosts:
+      all:
+        vars:
+          ansible_user: root
+    group_vars:
+      rustfs:
+        # SNSD: one node, one drive.
+        rustfs_volumes:
+          - "/data/rustfs0"
+        # No BYO material in the container: generate a CA and a node
+        # certificate, so the provisioning talks HTTPS through ca.crt.
+        rustfs_tls_generate_certs: true
+        # Test root credentials (the defaults are refused).
+        rustfs_access_key: "MOLECULEADMIN"
+        rustfs_secret_key: "molecule-secret-key-0123456789"
+        # etcd-snapshots has no user: only root may use it.
+        rustfs_buckets:
+          - etcd-snapshots
+          - loki-chunks
+          - velero-backups
+        # The loki secret has a space, a dollar sign, "#" and "'": it must
+        # reach RustFS unchanged. Molecule interpolates this whole file, so
+        # the dollar sign is written doubled here; Ansible receives one.
+        rustfs_users:
+          - access_key: loki
+            secret_key: "molecule-loki-secret $$#'0123456789"
+            bucket: loki-chunks
+          - access_key: velero
+            secret_key: "molecule-velero-secret-0123456789"
+            bucket: velero-backups
+
+verifier:
+  name: ansible
+
+scenario:
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - check
+    - verify
+    - cleanup
+    - destroy

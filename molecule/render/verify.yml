@@ -363,6 +363,87 @@
             __verify_expect: "without a comma"
             __verify_secret: "molecule-iam-master-key,0123456789"
 
+# An upper-case bucket name is not a valid S3 bucket name.
+- name: "Negative: invalid bucket name"
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the role expecting a refusal
+      block:
+        - name: Include rustfs role
+          ansible.builtin.include_role:
+            name: ansible-role-rustfs
+          vars:
+            rustfs_buckets: [Molecule_Bucket]
+
+        - name: Fail because the role did not refuse
+          ansible.builtin.fail:
+            msg: "role accepted an invalid bucket name"
+      rescue:
+        - name: Check the refusal
+          ansible.builtin.include_tasks: ../shared/tasks/expect_failure.yml
+          vars:
+            __verify_expect: "Refused: ['Molecule_Bucket']"
+            __verify_secret: ""
+
+# A user may only be limited to a bucket the role creates; the message
+# must not echo the user secret.
+- name: "Negative: user bucket not in rustfs_buckets"
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the role expecting a refusal
+      block:
+        - name: Include rustfs role
+          ansible.builtin.include_role:
+            name: ansible-role-rustfs
+          vars:
+            rustfs_buckets: [loki-chunks]
+            rustfs_users:
+              - access_key: velero
+                secret_key: "molecule-user-secret-0123456789"
+                bucket: velero-backups
+
+        - name: Fail because the role did not refuse
+          ansible.builtin.fail:
+            msg: "role accepted a user of a bucket it does not create"
+      rescue:
+        - name: Check the refusal
+          ansible.builtin.include_tasks: ../shared/tasks/expect_failure.yml
+          vars:
+            __verify_expect: "velero: bucket is not in rustfs_buckets"
+            __verify_secret: "molecule-user-secret-0123456789"
+
+# RustFS refuses a user secret shorter than 8 characters.
+- name: "Negative: short user secret"
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the role expecting a refusal
+      block:
+        - name: Include rustfs role
+          ansible.builtin.include_role:
+            name: ansible-role-rustfs
+          vars:
+            rustfs_buckets: [loki-chunks]
+            rustfs_users:
+              - access_key: loki
+                secret_key: "Xq9-zz"
+                bucket: loki-chunks
+
+        - name: Fail because the role did not refuse
+          ansible.builtin.fail:
+            msg: "role accepted a user secret shorter than 8 characters"
+      rescue:
+        - name: Check the refusal
+          ansible.builtin.include_tasks: ../shared/tasks/expect_failure.yml
+          vars:
+            __verify_expect: "loki: secret_key is shorter than 8 characters"
+            __verify_secret: "Xq9-zz"
+
 # Without a pinned digest or rustfs_checksum the zip and SHA256SUMS would
 # both come from a plain HTTP origin.
 - name: "Negative: plain HTTP mirror without a digest"

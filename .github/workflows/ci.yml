@@ -87,6 +87,9 @@ jobs:
           # upgrade scenario - upgrade, downgrade refusal and rollback
           - scenario: upgrade
             distro: debian12
+          # buckets scenario - buckets and IAM users, access per user, repair
+          - scenario: buckets
+            distro: debian12
     env:
       PY_COLORS: "1"
       ANSIBLE_FORCE_COLOR: "1"
@@ -116,6 +119,14 @@ jobs:
                -e molecule-rpc-secret-0123456789 -e molecule-iam-master-key-0123456789 \
                -e molecule-iam-master-key-rotated-0123456789 molecule.log; then
             echo "A test secret appears in molecule.log; add no_log to the task that printed it"
+            exit 1
+          fi
+      - name: Fail if a test secret is in the buckets Molecule log
+        if: matrix.scenario == 'buckets'
+        run: |
+          if grep -n -F -e MOLECULEADMIN -e molecule-secret-key-0123456789 \
+               -e molecule-loki-secret -e molecule-velero-secret molecule.log; then
+            echo "A test secret appears in molecule.log; mark the option no_log or add no_log to the task"
             exit 1
           fi
       - name: Check-mode converge of the converged host

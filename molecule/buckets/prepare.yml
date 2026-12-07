@@ -1,0 +1,33 @@
+---
+# Prepare the buckets container before the role runs: bootstrap Python and
+# mount a tmpfs at the one data dir, so the role runs with its default
+# rustfs_require_mounted_drives.
+
+- name: Prepare buckets container
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Detect available package manager
+      ansible.builtin.raw: command -v apt-get >/dev/null 2>&1 && echo apt || echo dnf
+      register: __verify_pkg_mgr
+      changed_when: false
+
+    - name: Bootstrap Python (Debian/Ubuntu)
+      ansible.builtin.raw: >-
+        apt-get update -qq &&
+        apt-get install -y -qq --no-install-recommends python3 python3-apt
+      changed_when: true
+      when: "'apt' in __verify_pkg_mgr['stdout']"
+
+    - name: Bootstrap Python (RHEL/Rocky)
+      ansible.builtin.raw: dnf install -y python3
+      changed_when: true
+      when: "'dnf' in __verify_pkg_mgr['stdout']"
+
+    - name: Gather facts after bootstrap
+      ansible.builtin.setup:
+
+    - name: Mount the test drive
+      ansible.builtin.include_tasks: ../shared/tasks/mount_drives.yml
+      vars:
+        __verify_drives: [/data/rustfs0]
