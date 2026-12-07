@@ -117,7 +117,7 @@ in the same commit too.
 ### Variable count check
 
 `defaults/main.yml`, `meta/argument_specs.yml` and `docs/CONFIGURATION.md`
-must list the same public variables. Expected output: no diff, then `44`.
+must list the same public variables. Expected output: no diff, then `46`.
 
 ```bash
 diff <(grep -oE '^rustfs_[a-z0-9_]+' defaults/main.yml | sort) \

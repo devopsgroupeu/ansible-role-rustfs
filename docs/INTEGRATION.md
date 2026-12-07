@@ -338,10 +338,13 @@ add wildcard DNS and a wildcard certificate for `*.s3.example.com`.
 
 ## Terraform
 
-Buckets, versioning, lifecycle and bucket policies belong in Terraform with
-the `hashicorp/aws` provider pointed at RustFS. The provider cannot manage
-RustFS IAM users and policies (RustFS documents no AWS IAM API); manage
-those with `rc admin` or the console.
+Versioning, lifecycle and bucket policies belong in Terraform with the
+`hashicorp/aws` provider pointed at RustFS. The provider cannot manage
+RustFS IAM users and policies (RustFS documents no AWS IAM API). Plain
+buckets and one user per consumer limited to its bucket come from the role
+(`rustfs_buckets`, `rustfs_users`,
+[README, "Buckets and users"](../README.md#buckets-and-users)); manage any
+other user or policy with `rc admin` or the console.
 
 ```hcl
 provider "aws" {
@@ -596,11 +599,12 @@ After the role completes successfully:
    # Replace the alias: from now on rc works as the admin user.
    rc alias set prod https://s3.example.com admin <admin secret key>
    ```
-   Then create one user or service account per application with a scoped
-   policy (`rc admin policy create`).
+   One user per application, limited to its bucket, comes from
+   `rustfs_users`; create anything else with `rc admin policy create`.
 
-3. **Create buckets with Terraform** ([Terraform](#terraform)), with
-   versioning and lifecycle rules where the consumer needs them.
+3. **Create buckets** with `rustfs_buckets`, or with Terraform
+   ([Terraform](#terraform)) where the consumer needs versioning or
+   lifecycle rules.
 
 4. **Set up monitoring:** a load balancer or blackbox probe on
    `/health/ready` per node and `/minio/health/cluster`, metrics through the

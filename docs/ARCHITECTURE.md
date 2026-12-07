@@ -124,10 +124,20 @@ sequenceDiagram
     Ctrl->>N1: enable the unit at boot
     Ctrl->>N1: GET /minio/health/cluster until 200 (write quorum)
     Ctrl->>Nx: same gate on every host
+
+    Note over Ctrl,Nx: 4. Buckets and users (only with rustfs_buckets or rustfs_users)
+    Ctrl->>N1: once per play: create missing buckets, write the bucket policies, create users or reset their secrets, attach only their policy
 ```
 
 **Notes:**
 
+- **Buckets and users last, once.** With write quorum reached, the first
+  host runs the role-internal module `library/rustfs_buckets.py` against
+  its own node: S3 requests for the buckets, the native admin API
+  (`/rustfs/admin/v3`, plain JSON, SigV4-signed like S3) for policies and
+  users. It compares before it writes (a missing bucket, a policy document
+  that differs, a user secret that does not authenticate, another policy
+  attachment), so a second run changes nothing, and it never deletes.
 - **Guards first, and read only.** `validate.yml` (variables and the play
   shape) and `preflight.yml` (the host and the running process) run before
   anything is touched and are tagged `always`. A host that fails one is left

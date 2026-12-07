@@ -1,6 +1,6 @@
 # Configuration Reference
 
-Full variable reference for the RustFS role. All 44 variables are defined with
+Full variable reference for the RustFS role. All 46 variables are defined with
 their defaults in [`defaults/main.yml`](../defaults/main.yml) and validated by
 [`meta/argument_specs.yml`](../meta/argument_specs.yml) (role argument
 validation) and by `tasks/validate.yml` (cross-variable rules). Every public
@@ -15,6 +15,7 @@ variable is prefixed `rustfs_`.
 - [Storage / topology](#storage--topology)
 - [Listener / console](#listener--console)
 - [Credentials](#credentials)
+- [Buckets and users](#buckets-and-users)
 - [TLS](#tls)
 - [Logging / extra environment](#logging--extra-environment)
 - [systemd](#systemd)
@@ -88,6 +89,21 @@ the cluster in `group_vars`, and never inline them. They are rendered into
 | `rustfs_secret_key` | `""` | **REQUIRED.** Root secret key, at least 8 characters, not `rustfsadmin` and not equal to the access key; no `"`, `\` or newline and no leading or trailing whitespace (RustFS trims it). Recommended: 40 or more random characters. Changing it is a rolling restart and invalidates STS sessions signed with the old key. |
 | `rustfs_rpc_secret` | `""` | Internode RPC secret. **REQUIRED in distributed mode** and identical on all nodes; at least 8 characters, not `rustfsadmin`, not equal to the secret key and without surrounding whitespace. An explicit secret keeps internode authentication independent of the root credentials, so those can be rotated with a rolling restart. Changing it restarts the cluster together (old and new secret cannot authenticate each other). |
 | `rustfs_iam_master_key` | `""` | IAM master key, rendered as `RUSTFS_IAM_MASTER_KEY`. It encrypts IAM users, policies and service-account secrets at rest; without it they are stored in plaintext on the drives and MFA enrollment is refused. **REQUIRED in distributed mode**, recommended everywhere; at least 32 characters, no comma, no surrounding whitespace. A change must keep the key the nodes run with in `rustfs_extra_secret_env['RUSTFS_IAM_MASTER_KEY_OLD_KEYS']` (a comma-separated list), and a cluster rotates in two runs (preflight refuses anything else, see [README, "Rotating secrets"](../README.md#rotating-secrets)); each run is a rolling restart. |
+
+---
+
+## Buckets and users
+
+Created once the service runs with write quorum, in one run per play from
+the first host against its own node, by the role-internal module
+`library/rustfs_buckets.py`. The role never deletes a bucket, a user or a
+policy. Both lists are part of the cluster fingerprint. See
+[README, "Buckets and users"](../README.md#buckets-and-users).
+
+| Variable | Default | Description |
+|---|---|---|
+| `rustfs_buckets` | `[]` | Buckets to create when missing. S3 bucket names: 3 to 63 characters of `a-z 0-9 . -`, starting and ending with a letter or digit, no `..`, not an IP address, unique. |
+| `rustfs_users` | `[]` | One IAM user per bucket consumer: a list of dicts with `access_key` (the user name, 3 to 128 characters of `A-Z a-z 0-9 . _ -`, unique, not `rustfs_access_key`), `secret_key` (at least 8 characters without surrounding whitespace, not `rustfs_secret_key`; from Ansible Vault) and `bucket` (one of `rustfs_buckets`). The role writes the canned policy `<bucket>-readwrite` (`s3:*` on the bucket and its objects) and makes it the only policy of the user; a policy or an attachment changed by hand is put back. A changed `secret_key` is applied on the next run and the old one stops working at once. |
 
 ---
 

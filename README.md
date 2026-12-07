@@ -143,7 +143,7 @@ exist yet).
 
 ## Role variables
 
-All 44 variables are documented in full in **[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)**.
+All 46 variables are documented in full in **[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)**.
 Every variable is prefixed `rustfs_`, declared in `defaults/main.yml`, and validated
 by `meta/argument_specs.yml` (1:1 mapping).
 
@@ -162,6 +162,7 @@ Key variables to be aware of:
 | `rustfs_allow_volumes_change` | `false` | One-run override for appending or removing a pool |
 | `rustfs_console_address` | `":9001"` | All interfaces: bind it to a management address or firewall it |
 | `rustfs_extra_env`, `rustfs_extra_secret_env` | `{}` | Any other `RUSTFS_*` setting (KMS, OIDC, OTLP, notifications) |
+| `rustfs_buckets`, `rustfs_users` | `[]` | Buckets, and one IAM user per consumer limited to its bucket; created once the service runs, never deleted |
 | `rustfs_rolling_restart` | `true` | `false` = restart all changed nodes together |
 | `rustfs_allow_downgrade` | `false` | Set for a rollback to the previous release |
 | `rustfs_config_only` | `false` | `true` = render the files only (no install, no service) |
@@ -239,8 +240,9 @@ other two paths trust the download source.
 
 ### Root credentials are not application credentials
 
-The root keys bypass IAM policies. Create IAM users or service accounts
-with scoped policies for every application, and keep the root keys for the
+The root keys bypass IAM policies. Give every application its own IAM
+user limited to its bucket (`rustfs_users`, see
+[Buckets and users](#buckets-and-users)), and keep the root keys for the
 role and for emergencies
 ([Post-role workflow](docs/INTEGRATION.md#post-role-workflow)).
 
@@ -388,6 +390,48 @@ rebuilds the drive for hours on a full disk and keeps
 wait and are refused. Step by step:
 [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md#a-drive-is-offline).
 
+### Buckets and users
+
+`rustfs_buckets` lists buckets to create, and `rustfs_users` one IAM user
+per consumer, each limited to one of those buckets:
+
+```yaml
+# group_vars/rustfs
+rustfs_buckets:
+  - etcd-snapshots
+  - velero-backups
+rustfs_users:
+  - access_key: velero
+    secret_key: "{{ vault_rustfs_velero_secret_key }}"
+    bucket: velero-backups
+```
+
+Once the service runs with write quorum, the role makes one run per play,
+from the first host against its own node (`--tags buckets` runs only this
+step):
+
+- it creates every missing bucket;
+- for every user it writes the canned policy `<bucket>-readwrite`
+  (`s3:*` on the bucket and its objects, nothing else) when the policy is
+  missing or differs, creates the user or resets its secret when
+  `secret_key` no longer signs a request, and makes that policy the only
+  one attached to the user, so a policy or an attachment changed by hand
+  is put back;
+- it never deletes a bucket, a user or a policy: remove them by hand
+  (`rc admin user remove`, `rc rb`).
+
+A second run changes nothing. A changed `secret_key` is applied on the
+next run; the old secret stops working at once, so update the consumer in
+the same change. A check run reports pending changes; on a host where
+RustFS does not run yet it skips this step. A user cannot create other
+buckets or reach any bucket but its own. The secrets are options of the role-internal module
+`library/rustfs_buckets.py` marked `no_log`, so neither its arguments nor
+its result show them, also with `-vvv`. The module talks to the native
+admin API (`/rustfs/admin/v3`) with plain JSON over the role's TLS
+settings and never uses a proxy from the environment. Bucket settings
+such as versioning, lifecycle or object lock stay with Terraform
+([docs/INTEGRATION.md](docs/INTEGRATION.md#terraform)).
+
 ### Service user and group
 
 `rustfs_user` and `rustfs_group` are fixed after the first bootstrap:
@@ -412,6 +456,10 @@ molecule test -s render
 # directory, proxies)
 molecule test -s default
 
+# Single node, one tmpfs drive, generated TLS: buckets and IAM users, each user
+# reads and writes only its own bucket, secret change, policy repair
+molecule test -s buckets
+
 # Upgrade, downgrade refusal and rollback between two releases
 molecule test -s upgrade
 
@@ -429,9 +477,10 @@ The CI pipeline (`ci.yml`) runs on pushes and pull requests to `main` and
 `ansible-lint --profile production` on the role and on the Molecule and
 example playbooks, and the variable count and ASCII checks of
 [CONTRIBUTING.md](.github/CONTRIBUTING.md). The `molecule` job runs `default`
-on `debian12`, `debian13`, `ubuntu2404` and `rockylinux9`, and `render` and
-`upgrade` on `debian12` (what they test does not depend on the
-distribution). On `default`/`debian12` it keeps
+on `debian12`, `debian13`, `ubuntu2404` and `rockylinux9`, and `render`,
+`upgrade` and `buckets` on `debian12` (what they test does not depend on
+the distribution); on `buckets` it fails when a test secret appears in the
+Molecule log. On `default`/`debian12` it keeps
 the container, fails when a test secret appears in the Molecule log, and runs
 a check-mode converge (`--check --diff`) of the converged host that must
 report `changed=0` and `failed=0` and print no secret. The
@@ -456,10 +505,10 @@ not covered.
 
 ```
 ansible-role-rustfs/
-|-- defaults/main.yml              # 44 public variables
+|-- defaults/main.yml              # 46 public variables
 |-- vars/main.yml                  # derived values, env dicts, pinned digests (internal)
 |-- meta/main.yml                  # Galaxy metadata
-|-- meta/argument_specs.yml        # 1:1 with defaults (44 options)
+|-- meta/argument_specs.yml        # 1:1 with defaults (46 options)
 |-- handlers/main.yml              # systemd daemon-reload only (no restart handler)
 |-- tasks/
 |   |-- main.yml                   # orchestrator
@@ -471,13 +520,15 @@ ansible-role-rustfs/
 |   |-- tls_byo.yml                # BYO owner/mode, validity, EKU, SAN and key checks
 |   |-- tls_generate.yml           # dev/test CA and node certificates (community.crypto)
 |   |-- service.yml                # restart decision, symlink, start, rollout, quorum gate
+|   |-- buckets.yml                # buckets and IAM users (run once, library/rustfs_buckets.py)
 |   |-- restart_node.yml           # one node: peer and drive checks, symlink, restart, wait, re-admission
 |   `-- wait_ready.yml             # one node: new main PID, then /health/ready
+|-- library/rustfs_buckets.py      # role-internal module: buckets, bucket policies, users (S3 and admin API)
 |-- templates/
 |   |-- rustfs.env.j2
 |   |-- rustfs.secrets.env.j2
 |   `-- rustfs.service.j2
-|-- molecule/{render,default,upgrade,distributed}/
+|-- molecule/{render,default,upgrade,distributed,buckets}/
 |-- molecule/shared/tasks/         # helpers shared by the scenarios
 |-- molecule/shared/files/         # s3_sigv4.py: signed S3 requests of the tests
 |-- examples/{single_node.yml,distributed_cluster.yml}
