@@ -235,6 +235,38 @@ argument_specs:
           no comma. A change needs the old key in
           RUSTFS_IAM_MASTER_KEY_OLD_KEYS (two runs in a cluster).
 
+      # ---- Buckets and users ----
+      rustfs_buckets:
+        type: list
+        elements: str
+        required: false
+        default: []
+        description: Buckets to create once the service runs. Never deleted by the role.
+
+      rustfs_users:
+        type: list
+        elements: dict
+        required: false
+        default: []
+        description: >
+          One IAM user per bucket consumer, limited to its bucket by the canned
+          policy "<bucket>-readwrite". A changed secret_key is applied on the
+          next run. Never deleted by the role.
+        options:
+          access_key:
+            type: str
+            required: true
+            description: User name (access key), 3 to 128 characters of [A-Za-z0-9._-].
+          secret_key:
+            type: str
+            required: true
+            no_log: true
+            description: User secret key, 8 or more characters. Source it from Ansible Vault.
+          bucket:
+            type: str
+            required: true
+            description: The only bucket the user may read and write; must be in rustfs_buckets.
+
       # ---- TLS ----
       rustfs_tls_enabled:
         type: bool

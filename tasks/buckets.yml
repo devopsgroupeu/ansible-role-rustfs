@@ -1,0 +1,26 @@
+---
+# ==============================================================================
+# Buckets and IAM users (rustfs_buckets, rustfs_users). Runs once per play,
+# after the service stage has seen write quorum, against the first host's own
+# node URL: any node serves the whole cluster. The role-internal module
+# library/rustfs_buckets.py creates missing buckets, one canned policy
+# "<bucket>-readwrite" per used bucket and the users, resets a user secret
+# that no longer authenticates and attaches only that policy. It never
+# deletes anything. Secrets are module options marked no_log, so neither the
+# task arguments nor the result show them; no loop, so no item is printed.
+# A check run reports pending changes; it is skipped while RustFS is not
+# running yet (a check run of a new host).
+# ==============================================================================
+
+- name: Create the buckets and their users
+  rustfs_buckets:
+    url: "{{ __rustfs_node_url }}"
+    ca_path: "{{ __rustfs_probe_ca | default(__rustfs_tls_ca_file if rustfs_tls_enabled | bool else '', true) }}"
+    access_key: "{{ rustfs_access_key }}"
+    secret_key: "{{ rustfs_secret_key }}"
+    buckets: "{{ rustfs_buckets }}"
+    users: "{{ rustfs_users }}"
+  register: __rustfs_buckets_result
+  run_once: true
+  when: not (ansible_check_mode and (__rustfs_state | default('running')) == 'inactive')
+  tags: buckets

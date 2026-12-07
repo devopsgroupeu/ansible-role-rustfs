@@ -159,6 +159,25 @@ rustfs_rpc_secret: ""
 rustfs_iam_master_key: ""
 
 # ==============================================================================
+# Buckets and users
+# ==============================================================================
+
+# Buckets to create once the service runs (S3 bucket names: 3 to 63
+# characters of a-z, 0-9, "." and "-"). Created once per play from the first
+# host; never deleted by the role.
+rustfs_buckets: []
+
+# One IAM user per bucket consumer, each limited to its bucket:
+#   - access_key: loki            # 3 to 128 characters of [A-Za-z0-9._-]
+#     secret_key: "{{ vault_rustfs_loki_secret_key }}"  # 8 or more characters
+#     bucket: loki-chunks         # must be in rustfs_buckets
+# The role writes the canned policy "<bucket>-readwrite" (s3:* on the bucket
+# and its objects) and makes it the only policy of the user. A changed
+# secret_key is applied on the next run. Never deleted by the role. Source
+# the secrets from Ansible Vault.
+rustfs_users: []
+
+# ==============================================================================
 # TLS
 # ==============================================================================
 

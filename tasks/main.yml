@@ -37,3 +37,12 @@
   ansible.builtin.include_tasks: service.yml
   when: not rustfs_config_only | bool
   tags: service
+
+# Needs a running service with write quorum; never in render mode.
+- name: Create the buckets and their users
+  ansible.builtin.include_tasks: buckets.yml
+  when:
+    - not rustfs_config_only | bool
+    - rustfs_service_state == 'started'
+    - (rustfs_buckets | length > 0) or (rustfs_users | length > 0)
+  tags: buckets
