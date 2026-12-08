@@ -191,6 +191,14 @@ rustfs_tls_enabled: true
 # rustfs_cert.pem, rustfs_key.pem and ca.crt in rustfs_tls_dir.
 rustfs_tls_generate_certs: false
 
+# BYO TLS as content (PEM text, for example from Ansible Vault): the role
+# writes each non-empty one to rustfs_cert.pem, rustfs_key.pem and ca.crt in
+# rustfs_tls_dir before its checks, with the BYO owners and modes. Empty: the
+# file must already be there. Not allowed with rustfs_tls_generate_certs.
+rustfs_tls_cert_content: ""
+rustfs_tls_key_content: ""
+rustfs_tls_ca_content: ""
+
 # Validity of generated certificates (community.crypto relative time).
 rustfs_tls_cert_validity: "+825d"
 

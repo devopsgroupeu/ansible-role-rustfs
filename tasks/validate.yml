@@ -529,6 +529,25 @@
     quiet: true
   tags: always
 
+# Rule 18b. The role writes the given files or generates its own, never both.
+- name: Validate TLS content is not combined with rustfs_tls_generate_certs
+  vars:
+    __rustfs_tls_content_set: >-
+      {{ {'rustfs_tls_cert_content': rustfs_tls_cert_content,
+          'rustfs_tls_key_content': rustfs_tls_key_content,
+          'rustfs_tls_ca_content': rustfs_tls_ca_content}
+         | dict2items | selectattr('value') | map(attribute='key') | list }}
+  ansible.builtin.assert:
+    that:
+      - not (rustfs_tls_generate_certs | bool) or __rustfs_tls_content_set | length == 0
+    fail_msg: >-
+      {{ __rustfs_tls_content_set | join(', ') }} (the value is not shown)
+      cannot be used with rustfs_tls_generate_certs: true, which would
+      overwrite those files. Keep the content and set
+      rustfs_tls_generate_certs: false, or drop the content variables.
+    quiet: true
+  tags: always
+
 - name: Validate rustfs_ready_retries and rustfs_ready_delay
   ansible.builtin.assert:
     that:

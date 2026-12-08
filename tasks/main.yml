@@ -2,11 +2,20 @@
 # ==============================================================================
 # Orchestrator: include_tasks only, one tag per stage. The guards (validate
 # and preflight) run first and are tagged always, so no tag selection can
-# bypass them; they only read, so a host that fails one is left untouched.
+# bypass them; they only read, so a host that fails one is left untouched,
+# except for the TLS files the caller passed as content.
 # ==============================================================================
 
 - name: Validate configuration variables
   ansible.builtin.include_tasks: validate.yml
+  tags: always
+
+# Before preflight: its BYO TLS check (P8) reads these files.
+- name: Write the TLS files given as content
+  ansible.builtin.include_tasks: tls_content.yml
+  when:
+    - rustfs_tls_enabled | bool
+    - (rustfs_tls_cert_content ~ rustfs_tls_key_content ~ rustfs_tls_ca_content) | length > 0
   tags: always
 
 - name: Check the host before changing it

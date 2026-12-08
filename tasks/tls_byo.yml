@@ -1,7 +1,8 @@
 ---
 # ==============================================================================
 # BYO TLS: the operator places rustfs_cert.pem, rustfs_key.pem and ca.crt in
-# rustfs_tls_dir; the role never creates or copies them. Preflight P8 has
+# rustfs_tls_dir, or passes them as content (tls_content.yml wrote them before
+# preflight). Preflight P8 has
 # asserted they are in place (its stat results, __rustfs_tls_byo_stat, are
 # reused here). This file enforces owner and mode, then checks what RustFS
 # checks when it loads the pair (the certificate is valid now, an extended

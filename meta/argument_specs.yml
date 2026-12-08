@@ -282,6 +282,32 @@ argument_specs:
         default: false
         description: Generate a private CA and node certificates. Dev/test only.
 
+      rustfs_tls_cert_content:
+        type: str
+        required: false
+        default: ""
+        no_log: true
+        description: >
+          PEM content of the node certificate. When set, the role writes it to
+          rustfs_cert.pem in rustfs_tls_dir. Not allowed with
+          rustfs_tls_generate_certs.
+
+      rustfs_tls_key_content:
+        type: str
+        required: false
+        default: ""
+        no_log: true
+        description: >
+          PEM content of the node private key, written to rustfs_key.pem.
+          Source it from Ansible Vault.
+
+      rustfs_tls_ca_content:
+        type: str
+        required: false
+        default: ""
+        no_log: true
+        description: PEM content of the CA certificate, written to ca.crt.
+
       rustfs_tls_cert_validity:
         type: str
         required: false

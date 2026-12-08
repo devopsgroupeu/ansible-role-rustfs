@@ -405,11 +405,13 @@
     fail_msg: >-
       TLS is on with operator-supplied material (rustfs_tls_enabled true,
       rustfs_tls_generate_certs false), but these files are missing or not
-      regular files: {{ __rustfs_tls_missing | join(', ') }}. The role never creates or copies BYO TLS
-      material: place rustfs_cert.pem (with a SAN for rustfs_node_address),
-      rustfs_key.pem and, unless rustfs_tls_trust_system_ca is true, the CA
-      certificate ca.crt in {{ rustfs_tls_dir }} before running the role, or
-      set rustfs_tls_generate_certs: true on dev/test hosts.
+      regular files: {{ __rustfs_tls_missing | join(', ') }}. Pass them as
+      rustfs_tls_cert_content, rustfs_tls_key_content and
+      rustfs_tls_ca_content, or place rustfs_cert.pem (with a SAN for
+      rustfs_node_address), rustfs_key.pem and, unless
+      rustfs_tls_trust_system_ca is true, the CA certificate ca.crt in
+      {{ rustfs_tls_dir }} before running the role, or set
+      rustfs_tls_generate_certs: true on dev/test hosts.
     quiet: true
   when:
     - rustfs_tls_enabled | bool
