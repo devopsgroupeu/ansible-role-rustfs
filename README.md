@@ -411,12 +411,20 @@ from the first host against its own node (`--tags buckets` runs only this
 step):
 
 - it creates every missing bucket;
-- for every user it writes the canned policy `<bucket>-readwrite`
-  (`s3:*` on the bucket and its objects, nothing else) when the policy is
-  missing or differs, creates the user or resets its secret when
-  `secret_key` no longer signs a request, and makes that policy the only
-  one attached to the user, so a policy or an attachment changed by hand
-  is put back;
+- for every user it writes the canned policy `<bucket>-readwrite` when
+  the policy is missing or differs: list the bucket and its multipart
+  uploads (`s3:ListBucket`, `s3:GetBucketLocation`,
+  `s3:ListBucketMultipartUploads`), and read, write and delete its objects
+  (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`,
+  `s3:ListMultipartUploadParts`, `s3:AbortMultipartUpload`), nothing else,
+  so a consumer key cannot change the bucket policy, versioning, lifecycle
+  or object lock, or delete the bucket;
+- it creates the user, or resets its secret when `secret_key` no longer
+  signs a request, and makes that policy the only one attached to the
+  user, so a policy or an attachment changed by hand is put back. A user
+  disabled by hand (`rc admin user disable`) is enabled again: to revoke a
+  leaked key, rotate its `secret_key`, or remove the user from
+  `rustfs_users` and then delete it by hand;
 - it never deletes a bucket, a user or a policy: remove them by hand
   (`rc admin user remove`, `rc rb`).
 
@@ -520,6 +528,7 @@ ansible-role-rustfs/
 |   |-- tls_byo.yml                # BYO owner/mode, validity, EKU, SAN and key checks
 |   |-- tls_generate.yml           # dev/test CA and node certificates (community.crypto)
 |   |-- service.yml                # restart decision, symlink, start, rollout, quorum gate
+|   |-- probe_ca.yml               # trust check, CA of the probes and the buckets step (service, buckets)
 |   |-- buckets.yml                # buckets and IAM users (run once, library/rustfs_buckets.py)
 |   |-- restart_node.yml           # one node: peer and drive checks, symlink, restart, wait, re-admission
 |   `-- wait_ready.yml             # one node: new main PID, then /health/ready

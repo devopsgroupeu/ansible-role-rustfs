@@ -66,46 +66,10 @@
   register: __rustfs_service_bin_stat
   tags: service
 
-- name: Stat the CA certificate for the health probes
-  ansible.builtin.stat:
-    path: "{{ __rustfs_tls_ca_file }}"
-    get_checksum: false
-  register: __rustfs_probe_ca_stat
-  when: rustfs_tls_enabled | bool
-  tags: service
-
-# RustFS trusts ca.crt and, with rustfs_tls_trust_system_ca, the OS store as
-# well (both at once). A probe trusts one file: ca_path replaces the OS
-# store. So the node certificate is checked against each store RustFS uses,
-# here, on every run before any start or restart (a --tags service run
-# too); the probes take ca.crt when it signs the certificate, else the OS
-# store. Reads public material only.
-- name: Read the node certificate for the trust check
-  ansible.builtin.slurp:
-    src: "{{ __rustfs_tls_cert_file }}"
-  register: __rustfs_trust_cert
-  failed_when: false
-  when: rustfs_tls_enabled | bool
-  tags: service
-
-# Checks issuer and signature up to a certificate of the store (validity,
-# EKU and SAN: tls_byo.yml). A store that does not sign it fails the item.
-- name: Check which trust store signs the node certificate
-  community.crypto.certificate_complete_chain:
-    input_chain: "{{ __rustfs_trust_cert['content'] | b64decode }}"
-    root_certificates:
-      - "{{ item }}"
-  loop: >-
-    {{ ([__rustfs_tls_ca_file] if (__rustfs_probe_ca_stat['stat']['exists'] | default(false)) else [])
-       + ([__rustfs_os_ca_bundle[ansible_facts['os_family']] | default(__rustfs_os_ca_bundle['Debian'])]
-          if rustfs_tls_trust_system_ca | bool else []) }}
-  loop_control:
-    label: "{{ item }}"
-  register: __rustfs_trust_chain
-  failed_when: false
-  when:
-    - rustfs_tls_enabled | bool
-    - __rustfs_trust_cert['content'] is defined
+# The trust check and the probe CA (__rustfs_probe_ca); buckets.yml uses
+# the same file, so a --tags buckets run computes the CA instead of guessing.
+- name: Pick the CA of the health probes
+  ansible.builtin.include_tasks: probe_ca.yml
   tags: service
 
 # Facts, because the rolling restart runs in the variable context of one
@@ -113,16 +77,7 @@
 # are every drive root of rustfs_volumes on every other cluster host (none
 # for a standalone node), for the healing check of restart_node.yml.
 - name: Set the rollout settings of this node
-  vars:
-    __rustfs_trusted_by: >-
-      {{ __rustfs_trust_chain['results'] | default([]) | selectattr('root', 'defined')
-         | map(attribute='item') | list }}
   ansible.builtin.set_fact:
-    __rustfs_probe_ca: >-
-      {{ __rustfs_tls_ca_file
-         if ((__rustfs_probe_ca_stat['stat']['exists'] | default(false))
-             and (__rustfs_tls_ca_file in __rustfs_trusted_by or __rustfs_trusted_by | length == 0))
-         else '' }}
     __rustfs_probe_retries: "{{ rustfs_ready_retries | int }}"
     __rustfs_probe_delay: "{{ rustfs_ready_delay | int }}"
     __rustfs_versioned_bin_path: "{{ __rustfs_versioned_bin }}"

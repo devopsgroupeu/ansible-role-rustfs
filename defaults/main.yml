@@ -171,10 +171,11 @@ rustfs_buckets: []
 #   - access_key: loki            # 3 to 128 characters of [A-Za-z0-9._-]
 #     secret_key: "{{ vault_rustfs_loki_secret_key }}"  # 8 or more characters
 #     bucket: loki-chunks         # must be in rustfs_buckets
-# The role writes the canned policy "<bucket>-readwrite" (s3:* on the bucket
-# and its objects) and makes it the only policy of the user. A changed
-# secret_key is applied on the next run. Never deleted by the role. Source
-# the secrets from Ansible Vault.
+# The role writes the canned policy "<bucket>-readwrite" (list the bucket,
+# read, write and delete its objects) and makes it the only policy of the
+# user. A changed secret_key is applied on the next run; a user disabled by
+# hand is enabled again. Never deleted by the role. Source the secrets from
+# Ansible Vault.
 rustfs_users: []
 
 # ==============================================================================

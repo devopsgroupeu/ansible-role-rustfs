@@ -5,17 +5,27 @@
 # node URL: any node serves the whole cluster. The role-internal module
 # library/rustfs_buckets.py creates missing buckets, one canned policy
 # "<bucket>-readwrite" per used bucket and the users, resets a user secret
-# that no longer authenticates and attaches only that policy. It never
-# deletes anything. Secrets are module options marked no_log, so neither the
-# task arguments nor the result show them; no loop, so no item is printed.
+# that no longer authenticates (or enables a user disabled by hand) and
+# attaches only that policy. It never deletes anything.
+# No task-level no_log (the exception of CONTRIBUTING "Code Standards"): the
+# secrets are module options marked no_log, so neither the task arguments
+# nor the result show them, no loop prints an item, and a failure still
+# shows the RustFS error.
 # A check run reports pending changes; it is skipped while RustFS is not
 # running yet (a check run of a new host).
 # ==============================================================================
 
+# The CA the health probes use (ca.crt, or "" for the OS store), computed
+# here as well, so a --tags buckets run, which skips the service stage, never
+# guesses it.
+- name: Pick the CA of the buckets requests
+  ansible.builtin.include_tasks: probe_ca.yml
+  tags: buckets
+
 - name: Create the buckets and their users
   rustfs_buckets:
     url: "{{ __rustfs_node_url }}"
-    ca_path: "{{ __rustfs_probe_ca | default(__rustfs_tls_ca_file if rustfs_tls_enabled | bool else '', true) }}"
+    ca_path: "{{ __rustfs_probe_ca }}"
     access_key: "{{ rustfs_access_key }}"
     secret_key: "{{ rustfs_secret_key }}"
     buckets: "{{ rustfs_buckets }}"

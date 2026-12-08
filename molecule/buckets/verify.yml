@@ -5,7 +5,9 @@
 # without a user, a new bucket). The behaviour plays then re-run the role: a
 # changed user secret is applied exactly once and the old secret stops
 # working, and a policy document and a policy attachment changed by hand
-# are put back. Every role run checks that its result holds no secret.
+# are put back, and with rustfs_tls_trust_system_ca and no ca.crt the
+# buckets step trusts the OS store (also in a --tags buckets run). Every
+# role run checks that its result holds no secret.
 # Signed requests go through the SigV4 helper of molecule/shared/files with
 # the credentials on stdin; those tasks are no_log and the asserts after
 # them print request labels and status codes only.
@@ -28,7 +30,10 @@
       loki: "{{ rustfs_users | selectattr('access_key', 'equalto', 'loki') | first }}"
       velero: "{{ rustfs_users | selectattr('access_key', 'equalto', 'velero') | first }}"
     # Identity, method, path, expected status. Root first writes one object
-    # into every bucket, so a denied read is a denied read, not a 404.
+    # into every bucket, so a denied read is a denied read, not a 404. The
+    # policy allows objects and listing only: deleting the bucket (409 for
+    # a non-empty bucket if allowed) and writing its bucket policy are
+    # refused before anything else is checked.
     __verify_requests:
       - [root, PUT, /etcd-snapshots/root-object.txt, 200]
       - [root, PUT, /loki-chunks/root-object.txt, 200]
@@ -38,6 +43,8 @@
       - [loki, GET, /loki-chunks/root-object.txt, 200]
       - [loki, GET, /loki-chunks, 200]
       - [loki, DELETE, /loki-chunks/loki-object.txt, 204]
+      - [loki, DELETE, /loki-chunks, 403]
+      - [loki, PUT, "/loki-chunks?policy", 403]
       - [loki, PUT, /velero-backups/loki-object.txt, 403]
       - [loki, GET, /velero-backups/root-object.txt, 403]
       - [loki, GET, /velero-backups, 403]
@@ -47,6 +54,7 @@
       - [velero, PUT, /velero-backups/velero-object.txt, 200]
       - [velero, GET, /velero-backups/velero-object.txt, 200]
       - [velero, GET, /velero-backups, 200]
+      - [velero, DELETE, /velero-backups, 403]
       - [velero, PUT, /loki-chunks/velero-object.txt, 403]
       - [velero, GET, /loki-chunks/root-object.txt, 403]
       - [velero, GET, /loki-chunks, 403]
@@ -273,9 +281,10 @@
           - __verify_repair_result['changed']
           - __verify_repair_result['users'] == ['velero']
           - __verify_user_info['policyName'] == 'velero-backups-readwrite'
-          - __verify_policy['Statement'] | length == 1
-          - __verify_policy['Statement'][0]['Resource'] | sort
+          - __verify_policy['Statement'] | length == 2
+          - __verify_policy['Statement'] | map(attribute='Resource') | flatten | sort
             == ['arn:aws:s3:::velero-backups', 'arn:aws:s3:::velero-backups/*']
+          - "'s3:*' not in (__verify_policy['Statement'] | map(attribute='Action') | flatten)"
           - __verify_repaired_access['stdout'] == '403'
         fail_msg: >-
           repair: change by hand answered {{ __verify_tamper['results'] | map(attribute='stdout') | list }},
@@ -283,3 +292,125 @@
           {{ __verify_repaired_access['stdout'] }} after the role ran, role changed
           {{ __verify_repair_result['changed'] }} users {{ __verify_repair_result['users'] | default('none') }},
           user {{ __verify_user_info }}, policy {{ __verify_policy }}
+
+# A node certificate from a CA in the OS store and no ca.crt, which
+# rustfs_tls_trust_system_ca allows (CONFIGURATION.md): the buckets step must
+# trust the OS store like the health probes, in a full run and in a
+# --tags buckets run, which skips the service stage. The generated CA stands
+# in for a public CA. ca.crt and the OS store are restored at the end.
+- name: "Behaviour: the buckets step trusts the OS store without ca.crt"
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    __verify_os_anchor: >-
+      {{ '/usr/local/share/ca-certificates/molecule-buckets-ca.crt' if ansible_facts['os_family'] == 'Debian'
+         else '/etc/pki/ca-trust/source/anchors/molecule-buckets-ca.crt' }}
+    __verify_os_update: >-
+      {{ ['update-ca-certificates', '--fresh'] if ansible_facts['os_family'] == 'Debian'
+         else ['update-ca-trust', 'extract'] }}
+    __verify_secrets: >-
+      {{ [rustfs_access_key, rustfs_secret_key] + (rustfs_users | map(attribute='secret_key') | list) }}
+  tasks:
+    - name: Keep ca.crt and add it to the OS store
+      ansible.builtin.copy:
+        src: /etc/rustfs/tls/ca.crt
+        dest: "{{ item }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - /root/molecule-buckets-ca.crt
+        - "{{ __verify_os_anchor }}"
+
+    - name: Rebuild the OS store with the generated CA
+      ansible.builtin.command:
+        argv: "{{ __verify_os_update }}"
+      changed_when: true
+
+    - name: Remove ca.crt
+      ansible.builtin.file:
+        path: /etc/rustfs/tls/ca.crt
+        state: absent
+
+    - name: Run the role in BYO mode with rustfs_tls_trust_system_ca and no ca.crt
+      ansible.builtin.include_role:
+        name: ansible-role-rustfs
+      vars:
+        rustfs_tls_generate_certs: false
+        rustfs_tls_trust_system_ca: true
+
+    - name: Keep the result of the run without ca.crt
+      ansible.builtin.set_fact:
+        __verify_os_result: "{{ __rustfs_buckets_result }}"
+        __verify_os_probe_ca: "{{ __rustfs_probe_ca }}"
+      no_log: true
+
+    - name: Run only the buckets stage without ca.crt
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python | dirname }}/ansible-playbook"
+          - -i
+          - "{{ lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE') }}"
+          - "{{ playbook_dir }}/static.yml"
+          - --tags
+          - buckets
+          - -e
+          - '{"rustfs_tls_generate_certs": false, "rustfs_tls_trust_system_ca": true}'
+      delegate_to: localhost
+      become: false
+      register: __verify_os_tags
+      failed_when: false
+      changed_when: false
+
+    - name: Assert both runs used the OS store and changed nothing
+      vars:
+        __verify_results_json: "{{ __verify_os_result | to_json }}"
+      ansible.builtin.assert:
+        that:
+          - __verify_os_probe_ca == ''
+          - __verify_os_result is not failed
+          - not __verify_os_result['changed']
+          - __verify_secrets | select('in', __verify_results_json) | list | length == 0
+          - __verify_os_tags['rc'] == 0
+          - __verify_os_tags['stdout'] is search('Set the CA of the health probes')
+          - __verify_os_tags['stdout'] is search('changed=0 ')
+        fail_msg: >-
+          probe CA {{ __verify_os_probe_ca }}, full run changed
+          {{ __verify_os_result['changed'] | default('unset') }}, --tags buckets rc
+          {{ __verify_os_tags['rc'] }}: {{ __verify_os_tags['stdout_lines'][-15:] }}
+          {{ __verify_os_tags['stderr_lines'][-5:] }}
+
+    - name: Put ca.crt back
+      ansible.builtin.copy:
+        src: /root/molecule-buckets-ca.crt
+        dest: /etc/rustfs/tls/ca.crt
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Remove the generated CA from the OS store
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ __verify_os_anchor }}"
+        - /root/molecule-buckets-ca.crt
+
+    - name: Rebuild the OS store without the generated CA
+      ansible.builtin.command:
+        argv: "{{ __verify_os_update }}"
+      changed_when: true
+
+    - name: Run the role with the scenario values again
+      ansible.builtin.include_role:
+        name: ansible-role-rustfs
+
+    - name: Assert the buckets step uses ca.crt again
+      ansible.builtin.assert:
+        that:
+          - __rustfs_probe_ca == '/etc/rustfs/tls/ca.crt'
+          - not __rustfs_buckets_result['changed']
+        fail_msg: "probe CA {{ __rustfs_probe_ca | default('unset') }}"

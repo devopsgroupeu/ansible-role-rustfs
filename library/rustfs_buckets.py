@@ -16,9 +16,13 @@ short_description: Create RustFS buckets and one IAM user per bucket consumer
 description:
   - Creates every bucket that is missing, over the S3 API.
   - For every user, creates or updates a canned policy C(<bucket>-readwrite)
-    that allows C(s3:*) on its bucket and the objects in it, creates the IAM
-    user or resets its secret when the secret no longer authenticates, and
-    makes that policy the only one attached to the user (RustFS admin API).
+    that allows listing its bucket and reading, writing and deleting the
+    objects in it (multipart uploads included) and nothing else, so no
+    bucket policy, versioning, lifecycle or object lock change and no
+    bucket deletion. It creates the IAM user, or resets its secret and
+    enables it when the secret no longer authenticates or the user is
+    disabled, and makes that policy the only one attached to the user
+    (RustFS admin API).
   - Never deletes a bucket, a user or a policy.
   - Uses the native admin API path C(/rustfs/admin/v3), which takes plain
     JSON bodies, signed with AWS Signature Version 4 like S3 requests.
@@ -107,7 +111,10 @@ class Client(object):
         self.url = urllib.parse.urlsplit(url.rstrip("/"))
         self.context = None
         if self.url.scheme == "https":
-            self.context = ssl.create_default_context(cafile=ca_path or None)
+            try:
+                self.context = ssl.create_default_context(cafile=ca_path or None)
+            except OSError as exc:
+                raise RustfsError("Loading the CA %s: %s" % (ca_path or "of the OS store", exc))
 
     def request(self, creds, method, path, query=None, body=b""):
         """Send one signed request; return (status, body bytes)."""
@@ -174,15 +181,34 @@ def expect(status, body, wanted, what):
         )
 
 
+# What the consumers (etcd snapshots, Longhorn, Loki, Velero) need: list
+# the bucket, read, write and delete objects, multipart uploads. Not s3:*,
+# which would also let a leaked key change the bucket policy, versioning,
+# lifecycle or object lock, or delete the bucket.
+BUCKET_ACTIONS = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]
+OBJECT_ACTIONS = [
+    "s3:AbortMultipartUpload",
+    "s3:DeleteObject",
+    "s3:GetObject",
+    "s3:ListMultipartUploadParts",
+    "s3:PutObject",
+]
+
+
 def bucket_policy(bucket):
     return {
         "Version": "2012-10-17",
         "Statement": [
             {
                 "Effect": "Allow",
-                "Action": ["s3:*"],
-                "Resource": ["arn:aws:s3:::%s" % bucket, "arn:aws:s3:::%s/*" % bucket],
-            }
+                "Action": BUCKET_ACTIONS,
+                "Resource": ["arn:aws:s3:::%s" % bucket],
+            },
+            {
+                "Effect": "Allow",
+                "Action": OBJECT_ACTIONS,
+                "Resource": ["arn:aws:s3:::%s/*" % bucket],
+            },
         ],
     }
 
@@ -245,6 +271,9 @@ def ensure_user(client, root, user, policy, check_mode):
 
     changed = False
     secret_ok = False
+    # A disabled user (rc admin user disable) is written again with status
+    # enabled: rustfs_users is the desired state. To revoke a key, rotate
+    # secret_key or remove the user from rustfs_users and delete it by hand.
     if info and info.get("status") == "enabled":
         # The secret is never returned: it is current when it authenticates.
         # A 403 for a missing permission still proves the secret.
@@ -291,10 +320,10 @@ def main():
         supports_check_mode=True,
     )
     params = module.params
-    client = Client(params["url"], params["ca_path"])
     root = {"access_key": params["access_key"], "secret_key": params["secret_key"]}
     created, changed_users = [], []
     try:
+        client = Client(params["url"], params["ca_path"])
         for bucket in params["buckets"]:
             if ensure_bucket(client, root, bucket, module.check_mode):
                 created.append(bucket)

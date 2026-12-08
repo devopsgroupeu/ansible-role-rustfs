@@ -136,8 +136,9 @@ sequenceDiagram
   its own node: S3 requests for the buckets, the native admin API
   (`/rustfs/admin/v3`, plain JSON, SigV4-signed like S3) for policies and
   users. It compares before it writes (a missing bucket, a policy document
-  that differs, a user secret that does not authenticate, another policy
-  attachment), so a second run changes nothing, and it never deletes.
+  that differs, a user secret that does not authenticate or a disabled
+  user, another policy attachment), so a second run changes nothing, and it
+  never deletes.
 - **Guards first, and read only.** `validate.yml` (variables and the play
   shape) and `preflight.yml` (the host and the running process) run before
   anything is touched and are tagged `always`. A host that fails one is left

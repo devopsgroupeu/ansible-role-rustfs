@@ -249,9 +249,11 @@ argument_specs:
         required: false
         default: []
         description: >
-          One IAM user per bucket consumer, limited to its bucket by the canned
-          policy "<bucket>-readwrite". A changed secret_key is applied on the
-          next run. Never deleted by the role.
+          One IAM user per bucket consumer, limited to listing its bucket and
+          reading, writing and deleting its objects by the canned policy
+          "<bucket>-readwrite". A changed secret_key is applied on the next
+          run; a user disabled by hand is enabled again. Never deleted by the
+          role.
         options:
           access_key:
             type: str

@@ -5,7 +5,9 @@
 # run changes nothing and check proves a check-mode run reports nothing.
 # verify proves each user reads and writes only its own bucket, a changed
 # user secret is applied once, a policy and an attachment changed by hand
-# are put back, and the module result never holds a secret.
+# are put back, the buckets step trusts the OS store when ca.crt is absent
+# (also with --tags buckets, through static.yml), and the module result
+# never holds a secret.
 
 dependency:
   name: galaxy
