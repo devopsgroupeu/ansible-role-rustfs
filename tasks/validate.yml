@@ -529,7 +529,7 @@
     quiet: true
   tags: always
 
-# Rule 18b. The role writes the given files or generates its own, never both.
+# The role writes the given files or generates its own, never both.
 - name: Validate TLS content is not combined with rustfs_tls_generate_certs
   vars:
     __rustfs_tls_content_set: >-
