@@ -40,8 +40,9 @@ the inventory name of the node in the output. The block under the heading is
 the message, with `<value>` where the role inserts the actual value.
 
 - The guards in `validate.yml` and `preflight.yml` only read. A host that
-  fails one is left untouched, and they are tagged `always`, so no `--tags`
-  selection skips them.
+  fails one is left untouched, except for the TLS files passed as
+  `rustfs_tls_*_content` (`tls_content.yml`), and they are tagged `always`,
+  so no `--tags` selection skips them.
 - No message shows a secret value: credential messages name the variable
   only.
 - In distributed mode most guards run on every host, so every host reports

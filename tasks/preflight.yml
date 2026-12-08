@@ -2,7 +2,8 @@
 # ==============================================================================
 # Preflight: read-only host-state guards (P1 to P10). Run after validate.yml
 # and before anything is installed or rendered, tagged always, so no tag
-# selection can bypass them. A host that fails a guard is left untouched.
+# selection can bypass them. A host that fails a guard is left untouched,
+# except for the TLS files passed as rustfs_tls_*_content (tls_content.yml).
 # P1 to P4, P6, P7, P9 and P10 inspect the host or the running process and
 # are skipped in render mode (rustfs_config_only); P5 (layout) and P8 (BYO
 # TLS files) also run there.

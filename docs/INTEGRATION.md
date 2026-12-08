@@ -185,10 +185,13 @@ Files placed by other means (a pre-task, certificate tooling, a symlink into
 The content variables cannot be combined with `rustfs_tls_generate_certs`.
 
 A renewal is a run with new content (or new files): the role checks
-validity, EKU, SANs and the key match. RustFS reloads the files within 30 s when the new
-certificate keeps every name of the served one, and nothing restarts; when
-it drops a name, RustFS keeps the old certificate and the role restarts the
-node in the rolling order.
+validity, EKU, SANs and the key match. RustFS reloads the files within 30 s
+when the new certificate keeps every name of the served one, and nothing
+restarts; when it drops a name, RustFS keeps the old certificate and the
+role restarts the node in the rolling order. The role writes the content
+before it checks it, so a run that refuses bad material has already put it
+in `rustfs_tls_dir`: pass the previous content again (or fix it) before the
+next reload or restart.
 
 ---
 

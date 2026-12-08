@@ -144,7 +144,9 @@ sequenceDiagram
 - **Guards first, and read only.** `validate.yml` (variables and the play
   shape) and `preflight.yml` (the host and the running process) run before
   anything is touched and are tagged `always`. A host that fails one is left
-  exactly as it was. The guards that compare hosts (one cluster
+  exactly as it was, except for the TLS files passed as
+  `rustfs_tls_*_content` (`tls_content.yml` writes them between the two).
+  The guards that compare hosts (one cluster
   configuration, first bootstrap, cluster-wide changes, IAM key change) read
   facts the other hosts set in the same run: `validate.yml` resets them
   first, so a host whose run stopped early (also a rescued failure) never

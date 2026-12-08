@@ -5,6 +5,11 @@
 # reads these files. The rustfs group may not exist yet (install.yml creates
 # it), so nothing here sets a group: config.yml sets the directory's and
 # tls_byo.yml the key's, and a re-run finds every file as it left it.
+# The content is written before it is checked: tls_byo.yml (validity, EKU,
+# SAN, key match) and service.yml (chain) run later, so bad material is
+# already in the live directory when the role refuses it, as it is for files
+# placed by hand. A RustFS reload or restart before the next good run picks
+# it up.
 # ==============================================================================
 
 - name: Create the TLS directory for the content
