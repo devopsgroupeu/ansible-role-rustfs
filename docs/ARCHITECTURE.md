@@ -94,9 +94,11 @@ sequenceDiagram
     participant N1 as rustfs1 (CA host in generated mode)
     participant Nx as rustfs2..4
 
-    Note over Ctrl,Nx: 1. Guards (tag always, read only, render mode too)
+    Note over Ctrl,Nx: 1. Guards (tag always, render mode too; read only but for TLS content)
     Ctrl->>N1: validate.yml: variables, play shape, cluster fingerprint
     Ctrl->>Nx: validate.yml
+    Ctrl->>N1: tls_content.yml: write the TLS files given as content (the only write here)
+    Ctrl->>Nx: tls_content.yml
     Ctrl->>N1: preflight.yml: systemd, glibc, mounts, extra paths, probe MainPID, /proc/PID/exe and environ, layout, binary, first bootstrap, BYO files, cluster-wide changes, IAM key change
     Ctrl->>Nx: preflight.yml
 

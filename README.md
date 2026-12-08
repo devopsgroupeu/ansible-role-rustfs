@@ -104,7 +104,9 @@ A single plain path is the single-drive layout: it can never gain a pool.
 ```
 
 `rustfs_cert.pem`, `rustfs_key.pem` and `ca.crt` must be in `/etc/rustfs/tls`
-before the run ([BYO certificates](docs/INTEGRATION.md#byo-certificates)).
+before the run, or be passed as `rustfs_tls_cert_content`,
+`rustfs_tls_key_content` and `rustfs_tls_ca_content`
+([BYO certificates](docs/INTEGRATION.md#byo-certificates)).
 
 ### Four-node distributed cluster (BYO TLS)
 
@@ -143,7 +145,7 @@ exist yet).
 
 ## Role variables
 
-All 46 variables are documented in full in **[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)**.
+All 49 variables are documented in full in **[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)**.
 Every variable is prefixed `rustfs_`, declared in `defaults/main.yml`, and validated
 by `meta/argument_specs.yml` (1:1 mapping).
 
@@ -158,6 +160,7 @@ Key variables to be aware of:
 | `rustfs_iam_master_key` | `""` | Required in distributed mode, recommended everywhere. Encrypts IAM data at rest |
 | `rustfs_tls_enabled` | `true` | **TLS on by default** with BYO certificates in `rustfs_tls_dir`. Decide before the first bootstrap |
 | `rustfs_tls_generate_certs` | `false` | `true` = private CA and node certificates (dev/test only) |
+| `rustfs_tls_{cert,key,ca}_content` | `""` | BYO PEM text; the role writes the files with its owners and modes (`no_log`). Not with generated certificates |
 | `rustfs_require_mounted_drives` | `true` | Every data dir must be a mount point when the role runs; the unit waits for the mounts but a lost drive is one offline drive, not a node down |
 | `rustfs_allow_volumes_change` | `false` | One-run override for appending or removing a pool |
 | `rustfs_console_address` | `":9001"` | All interfaces: bind it to a management address or firewall it |
@@ -513,14 +516,15 @@ not covered.
 
 ```
 ansible-role-rustfs/
-|-- defaults/main.yml              # 46 public variables
+|-- defaults/main.yml              # 49 public variables
 |-- vars/main.yml                  # derived values, env dicts, pinned digests (internal)
 |-- meta/main.yml                  # Galaxy metadata
-|-- meta/argument_specs.yml        # 1:1 with defaults (46 options)
+|-- meta/argument_specs.yml        # 1:1 with defaults (49 options)
 |-- handlers/main.yml              # systemd daemon-reload only (no restart handler)
 |-- tasks/
 |   |-- main.yml                   # orchestrator
 |   |-- validate.yml               # variable and play-shape guards (tag always)
+|   |-- tls_content.yml            # write BYO TLS files given as content (tag always)
 |   |-- preflight.yml              # read-only host and process probes and guards (tag always)
 |   |-- install.yml                # user, deps, checksum-verified versioned binary and its digest file
 |   |-- config.yml                 # directories, secrets.env, unit, env file
