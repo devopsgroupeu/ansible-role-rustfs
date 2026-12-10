@@ -507,8 +507,11 @@ requests of the tests use `molecule/shared/files/s3_sigv4.py` (Python
 standard library, credentials on stdin) instead of `curl --aws-sigv4`,
 whose signature in the EL 9 curl 7.76.1 RustFS rejects
 (`SignatureDoesNotMatch`). `render`, `upgrade` and `distributed` do not run
-on EL 9, and SELinux is off in the container, so an enforcing EL 9 host is
-not covered.
+on EL 9, and SELinux is off in the container, so Molecule does not cover an
+enforcing EL 9 host. A live run on a Rocky Linux 9.9 VM with SELinux
+enforcing (2026-12-10, data on its own XFS disk) ran the role with no AVC
+denials: RustFS runs as `unconfined_service_t`, as no SELinux policy module
+ships for it, so enforcing does not confine it and does not get in its way.
 
 ---
 
