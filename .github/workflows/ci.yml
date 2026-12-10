@@ -54,6 +54,10 @@ jobs:
                <(grep -oE '^\| `rustfs_[a-z0-9_]+`' docs/CONFIGURATION.md | grep -oE 'rustfs_[a-z0-9_]+' | sort)
           # shellcheck disable=SC2016  # perl variables, not shell
           git ls-files -z | xargs -0 perl -ne 'if (/[^\x00-\x7F]/) { print "$ARGV:$.\n"; $bad = 1 } close ARGV if eof; END { exit($bad ? 1 : 0) }'
+      - name: Task gates
+        # Every download and package install retries a transient error, and
+        # every uri task sets use_proxy: false.
+        run: python .github/scripts/check_tasks.py
 
   molecule:
     name: molecule / ${{ matrix.scenario }} / ${{ matrix.distro }}
