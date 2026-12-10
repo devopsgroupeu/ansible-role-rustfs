@@ -157,7 +157,8 @@ a new disk before the next rolling change
 
 With the default `rustfs_tls_enabled: true` and
 `rustfs_tls_generate_certs: false`, the role expects three files in
-`rustfs_tls_dir` (`/etc/rustfs/tls`) before it runs and never creates them:
+`rustfs_tls_dir` (`/etc/rustfs/tls`), placed before the run or passed as
+content:
 
 | File | Content |
 |---|---|
@@ -165,56 +166,32 @@ With the default `rustfs_tls_enabled: true` and
 | `rustfs_key.pem` | its private key |
 | `ca.crt` | the CA that signed every node certificate (not needed with `rustfs_tls_trust_system_ca: true`; with it, `ca.crt` is still trusted and may hold another private CA, and the role's probes use it when it signs the node certificate, else the OS store) |
 
-Place them in `pre_tasks`, for example from files encrypted with
-`ansible-vault` next to the playbook, with the owners and modes the role
-sets (the directory and the key readable by the service group, the
-certificate and CA world-readable). Create the service group first, with
-the same name as `rustfs_group` and `system: true` as the role does: the
-pre-task then runs before the role on every run without making the key or
-the directory unreadable for the running service, and reports no change
-when the files are unchanged.
+Pass them as content, for example from Ansible Vault, and the role writes
+them before its checks, with the owners and modes it enforces (the key
+`root:<rustfs_group> 0640`, the certificate and CA `root:root 0644`). A
+re-run with unchanged content changes nothing:
 
 ```yaml
-  pre_tasks:
-    - name: Create the RustFS service group
-      ansible.builtin.group:
-        name: rustfs
-        system: true
-
-    - name: Create the RustFS TLS directories
-      ansible.builtin.file:
-        path: "{{ item['path'] }}"
-        state: directory
-        owner: root
-        group: rustfs
-        mode: "0750"
-      loop:
-        - {path: /etc/rustfs}
-        - {path: /etc/rustfs/tls}
-      loop_control:
-        label: "{{ item['path'] }}"
-
-    - name: Place the node certificate, key and CA
-      ansible.builtin.copy:
-        src: "{{ item['src'] }}"
-        dest: "/etc/rustfs/tls/{{ item['dest'] }}"
-        owner: root
-        group: "{{ item['group'] }}"
-        mode: "{{ item['mode'] }}"
-      loop:
-        - {src: "files/tls/{{ inventory_hostname }}.crt", dest: rustfs_cert.pem, group: root, mode: "0644"}
-        - {src: "files/tls/{{ inventory_hostname }}.key", dest: rustfs_key.pem, group: rustfs, mode: "0640"}
-        - {src: files/tls/ca.crt, dest: ca.crt, group: root, mode: "0644"}
-      loop_control:
-        label: "{{ item['dest'] }}"
-      no_log: true
+  roles:
+    - role: devopsgroupeu.rustfs
+      vars:
+        rustfs_tls_cert_content: "{{ vault_rustfs_tls_cert[inventory_hostname] }}"
+        rustfs_tls_key_content: "{{ vault_rustfs_tls_key[inventory_hostname] }}"
+        rustfs_tls_ca_content: "{{ vault_rustfs_tls_ca }}"
 ```
 
-A renewal is this pre-task with new files: the role checks validity, EKU,
-SANs and the key match. RustFS reloads the files within 30 s when the new
-certificate keeps every name of the served one, and nothing restarts; when
-it drops a name, RustFS keeps the old certificate and the role restarts the
-node in the rolling order.
+Files placed by other means (a pre-task, certificate tooling, a symlink into
+`rustfs_tls_dir`) work the same way; leave the content variables empty then.
+The content variables cannot be combined with `rustfs_tls_generate_certs`.
+
+A renewal is a run with new content (or new files): the role checks
+validity, EKU, SANs and the key match. RustFS reloads the files within 30 s
+when the new certificate keeps every name of the served one, and nothing
+restarts; when it drops a name, RustFS keeps the old certificate and the
+role restarts the node in the rolling order. The role writes the content
+before it checks it, so a run that refuses bad material has already put it
+in `rustfs_tls_dir`: pass the previous content again (or fix it) before the
+next reload or restart.
 
 ---
 
@@ -338,10 +315,13 @@ add wildcard DNS and a wildcard certificate for `*.s3.example.com`.
 
 ## Terraform
 
-Buckets, versioning, lifecycle and bucket policies belong in Terraform with
-the `hashicorp/aws` provider pointed at RustFS. The provider cannot manage
-RustFS IAM users and policies (RustFS documents no AWS IAM API); manage
-those with `rc admin` or the console.
+Versioning, lifecycle and bucket policies belong in Terraform with the
+`hashicorp/aws` provider pointed at RustFS. The provider cannot manage
+RustFS IAM users and policies (RustFS documents no AWS IAM API). Plain
+buckets and one user per consumer limited to its bucket come from the role
+(`rustfs_buckets`, `rustfs_users`,
+[README, "Buckets and users"](../README.md#buckets-and-users)); manage any
+other user or policy with `rc admin` or the console.
 
 ```hcl
 provider "aws" {
@@ -596,11 +576,12 @@ After the role completes successfully:
    # Replace the alias: from now on rc works as the admin user.
    rc alias set prod https://s3.example.com admin <admin secret key>
    ```
-   Then create one user or service account per application with a scoped
-   policy (`rc admin policy create`).
+   One user per application, limited to its bucket, comes from
+   `rustfs_users`; create anything else with `rc admin policy create`.
 
-3. **Create buckets with Terraform** ([Terraform](#terraform)), with
-   versioning and lifecycle rules where the consumer needs them.
+3. **Create buckets** with `rustfs_buckets`, or with Terraform
+   ([Terraform](#terraform)) where the consumer needs versioning or
+   lifecycle rules.
 
 4. **Set up monitoring:** a load balancer or blackbox probe on
    `/health/ready` per node and `/minio/health/cluster`, metrics through the

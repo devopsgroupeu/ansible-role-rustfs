@@ -363,6 +363,87 @@
             __verify_expect: "without a comma"
             __verify_secret: "molecule-iam-master-key,0123456789"
 
+# An upper-case bucket name is not a valid S3 bucket name.
+- name: "Negative: invalid bucket name"
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the role expecting a refusal
+      block:
+        - name: Include rustfs role
+          ansible.builtin.include_role:
+            name: ansible-role-rustfs
+          vars:
+            rustfs_buckets: [Molecule_Bucket]
+
+        - name: Fail because the role did not refuse
+          ansible.builtin.fail:
+            msg: "role accepted an invalid bucket name"
+      rescue:
+        - name: Check the refusal
+          ansible.builtin.include_tasks: ../shared/tasks/expect_failure.yml
+          vars:
+            __verify_expect: "Refused: ['Molecule_Bucket']"
+            __verify_secret: ""
+
+# A user may only be limited to a bucket the role creates; the message
+# must not echo the user secret.
+- name: "Negative: user bucket not in rustfs_buckets"
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the role expecting a refusal
+      block:
+        - name: Include rustfs role
+          ansible.builtin.include_role:
+            name: ansible-role-rustfs
+          vars:
+            rustfs_buckets: [loki-chunks]
+            rustfs_users:
+              - access_key: velero
+                secret_key: "molecule-user-secret-0123456789"
+                bucket: velero-backups
+
+        - name: Fail because the role did not refuse
+          ansible.builtin.fail:
+            msg: "role accepted a user of a bucket it does not create"
+      rescue:
+        - name: Check the refusal
+          ansible.builtin.include_tasks: ../shared/tasks/expect_failure.yml
+          vars:
+            __verify_expect: "velero: bucket is not in rustfs_buckets"
+            __verify_secret: "molecule-user-secret-0123456789"
+
+# RustFS refuses a user secret shorter than 8 characters.
+- name: "Negative: short user secret"
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the role expecting a refusal
+      block:
+        - name: Include rustfs role
+          ansible.builtin.include_role:
+            name: ansible-role-rustfs
+          vars:
+            rustfs_buckets: [loki-chunks]
+            rustfs_users:
+              - access_key: loki
+                secret_key: "Xq9-zz"
+                bucket: loki-chunks
+
+        - name: Fail because the role did not refuse
+          ansible.builtin.fail:
+            msg: "role accepted a user secret shorter than 8 characters"
+      rescue:
+        - name: Check the refusal
+          ansible.builtin.include_tasks: ../shared/tasks/expect_failure.yml
+          vars:
+            __verify_expect: "loki: secret_key is shorter than 8 characters"
+            __verify_secret: "Xq9-zz"
+
 # Without a pinned digest or rustfs_checksum the zip and SHA256SUMS would
 # both come from a plain HTTP origin.
 - name: "Negative: plain HTTP mirror without a digest"
@@ -462,6 +543,32 @@
           vars:
             __verify_expect: "https://"
             __verify_secret: ""
+
+# The role writes the given TLS files or generates its own, never both; the
+# message names the variable, never the content.
+- name: "Negative: TLS content with generated certificates"
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the role expecting a refusal
+      block:
+        - name: Include rustfs role
+          ansible.builtin.include_role:
+            name: ansible-role-rustfs
+          vars:
+            rustfs_tls_generate_certs: true
+            rustfs_tls_key_content: "molecule-tls-key-content"
+
+        - name: Fail because the role did not refuse
+          ansible.builtin.fail:
+            msg: "role accepted TLS content with generated certificates"
+      rescue:
+        - name: Check the refusal
+          ansible.builtin.include_tasks: ../shared/tasks/expect_failure.yml
+          vars:
+            __verify_expect: "rustfs_tls_key_content"
+            __verify_secret: "molecule-tls-key-content"
 
 # An explicit volume port must be the rustfs_address port.
 - name: "Negative: URL port differing from the listener"
@@ -1209,6 +1316,99 @@
         name: ansible-role-rustfs
       vars:
         rustfs_allow_volumes_change: true
+
+# BYO material as content: the role writes the files before preflight P8
+# reads them, then tls_byo.yml sets the BYO owners and modes. The play passes
+# the material prepare placed, so the files end as converge left them. A
+# second run must not touch them (same ctime).
+- name: TLS files from content
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    __verify_tls_paths:
+      - /etc/rustfs/tls/rustfs_cert.pem
+      - /etc/rustfs/tls/rustfs_key.pem
+      - /etc/rustfs/tls/ca.crt
+    rustfs_tls_cert_content: "{{ __verify_tls_before['results'][0]['content'] | b64decode }}"
+    rustfs_tls_key_content: "{{ __verify_tls_before['results'][1]['content'] | b64decode }}"
+    rustfs_tls_ca_content: "{{ __verify_tls_before['results'][2]['content'] | b64decode }}"
+  tasks:
+    - name: Read the BYO TLS files placed by prepare
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: "{{ __verify_tls_paths }}"
+      register: __verify_tls_before
+
+    - name: Remove the TLS directory, so only the content can bring the files back
+      ansible.builtin.file:
+        path: /etc/rustfs/tls
+        state: absent
+
+    - name: Include rustfs role with the TLS material as content
+      ansible.builtin.include_role:
+        name: ansible-role-rustfs
+
+    - name: Stat the TLS directory and files after the first run
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ ['/etc/rustfs/tls'] + __verify_tls_paths }}"
+      register: __verify_tls_first
+
+    - name: Read the TLS files written from content
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: "{{ __verify_tls_paths }}"
+      register: __verify_tls_after
+
+    - name: Assert the files hold the content with the BYO owners and modes
+      vars:
+        __verify_want:
+          /etc/rustfs/tls: {group: rustfs, mode: "0750"}
+          /etc/rustfs/tls/rustfs_cert.pem: {group: root, mode: "0644"}
+          /etc/rustfs/tls/rustfs_key.pem: {group: rustfs, mode: "0640"}
+          /etc/rustfs/tls/ca.crt: {group: root, mode: "0644"}
+      ansible.builtin.assert:
+        that:
+          - item['stat']['exists']
+          - item['stat']['pw_name'] == 'root'
+          - item['stat']['gr_name'] == __verify_want[item['item']]['group']
+          - item['stat']['mode'] == __verify_want[item['item']]['mode']
+        fail_msg: >-
+          {{ item['item'] }} is
+          {{ item['stat']['pw_name'] | default('missing') }}:{{ item['stat']['gr_name'] | default('') }}
+          {{ item['stat']['mode'] | default('') }}, expected
+          root:{{ __verify_want[item['item']]['group'] }} {{ __verify_want[item['item']]['mode'] }}
+        quiet: true
+      loop: "{{ __verify_tls_first['results'] }}"
+      loop_control:
+        label: "{{ item['item'] }}"
+
+    - name: Assert the files hold exactly the content
+      ansible.builtin.assert:
+        that:
+          - __verify_tls_after['results'] | map(attribute='content') | list
+            == __verify_tls_before['results'] | map(attribute='content') | list
+        fail_msg: "the TLS files differ from the content passed to the role"
+        quiet: true
+
+    - name: Include rustfs role with the same content again
+      ansible.builtin.include_role:
+        name: ansible-role-rustfs
+
+    - name: Stat the TLS directory and files after the second run
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ ['/etc/rustfs/tls'] + __verify_tls_paths }}"
+      register: __verify_tls_second
+
+    - name: Assert the second run changed nothing
+      ansible.builtin.assert:
+        that:
+          - __verify_tls_second['results'] | map(attribute='stat.ctime') | list
+            == __verify_tls_first['results'] | map(attribute='stat.ctime') | list
+        fail_msg: "a second run with the same content rewrote or re-permissioned a TLS path"
+        quiet: true
 
 # ------------------------------------------------------------------------------
 # Variant plays: "Converge <variant>" re-renders the files with the variant

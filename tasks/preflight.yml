@@ -2,7 +2,8 @@
 # ==============================================================================
 # Preflight: read-only host-state guards (P1 to P10). Run after validate.yml
 # and before anything is installed or rendered, tagged always, so no tag
-# selection can bypass them. A host that fails a guard is left untouched.
+# selection can bypass them. A host that fails a guard is left untouched,
+# except for the TLS files passed as rustfs_tls_*_content (tls_content.yml).
 # P1 to P4, P6, P7, P9 and P10 inspect the host or the running process and
 # are skipped in render mode (rustfs_config_only); P5 (layout) and P8 (BYO
 # TLS files) also run there.
@@ -405,11 +406,13 @@
     fail_msg: >-
       TLS is on with operator-supplied material (rustfs_tls_enabled true,
       rustfs_tls_generate_certs false), but these files are missing or not
-      regular files: {{ __rustfs_tls_missing | join(', ') }}. The role never creates or copies BYO TLS
-      material: place rustfs_cert.pem (with a SAN for rustfs_node_address),
-      rustfs_key.pem and, unless rustfs_tls_trust_system_ca is true, the CA
-      certificate ca.crt in {{ rustfs_tls_dir }} before running the role, or
-      set rustfs_tls_generate_certs: true on dev/test hosts.
+      regular files: {{ __rustfs_tls_missing | join(', ') }}. Pass them as
+      rustfs_tls_cert_content, rustfs_tls_key_content and
+      rustfs_tls_ca_content, or place rustfs_cert.pem (with a SAN for
+      rustfs_node_address), rustfs_key.pem and, unless
+      rustfs_tls_trust_system_ca is true, the CA certificate ca.crt in
+      {{ rustfs_tls_dir }} before running the role, or set
+      rustfs_tls_generate_certs: true on dev/test hosts.
     quiet: true
   when:
     - rustfs_tls_enabled | bool

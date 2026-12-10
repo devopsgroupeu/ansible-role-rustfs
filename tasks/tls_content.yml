@@ -1,0 +1,44 @@
+---
+# ==============================================================================
+# BYO TLS from content: writes each non-empty rustfs_tls_*_content to its
+# fixed file name in rustfs_tls_dir. Runs before preflight.yml, whose P8 check
+# reads these files. The rustfs group may not exist yet (install.yml creates
+# it), so nothing here sets a group: config.yml sets the directory's and
+# tls_byo.yml the key's, and a re-run finds every file as it left it.
+# The content is written before it is checked: tls_byo.yml (validity, EKU,
+# SAN, key match) and service.yml (chain) run later, so bad material is
+# already in the live directory when the role refuses it, as it is for files
+# placed by hand. A RustFS reload or restart before the next good run picks
+# it up.
+# ==============================================================================
+
+- name: Create the TLS directory for the content
+  ansible.builtin.file:
+    path: "{{ rustfs_tls_dir }}"
+    state: directory
+    owner: root
+    mode: "0750"
+  tags: always
+
+# Modes as tls_byo.yml enforces them (key 0640, certificates 0644).
+- name: Write the BYO TLS files given as content
+  ansible.builtin.copy:
+    content: "{{ item['content'] }}"
+    dest: "{{ item['path'] }}"
+    owner: root
+    mode: "{{ item['mode'] }}"
+  loop:
+    - path: "{{ __rustfs_tls_cert_file }}"
+      content: "{{ rustfs_tls_cert_content }}"
+      mode: "0644"
+    - path: "{{ __rustfs_tls_key_file }}"
+      content: "{{ rustfs_tls_key_content }}"
+      mode: "0640"
+    - path: "{{ __rustfs_tls_ca_file }}"
+      content: "{{ rustfs_tls_ca_content }}"
+      mode: "0644"
+  loop_control:
+    label: "{{ item['path'] }}"
+  when: item['content'] | length > 0
+  no_log: true
+  tags: always

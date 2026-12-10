@@ -1,6 +1,6 @@
 # Configuration Reference
 
-Full variable reference for the RustFS role. All 44 variables are defined with
+Full variable reference for the RustFS role. All 49 variables are defined with
 their defaults in [`defaults/main.yml`](../defaults/main.yml) and validated by
 [`meta/argument_specs.yml`](../meta/argument_specs.yml) (role argument
 validation) and by `tasks/validate.yml` (cross-variable rules). Every public
@@ -15,6 +15,7 @@ variable is prefixed `rustfs_`.
 - [Storage / topology](#storage--topology)
 - [Listener / console](#listener--console)
 - [Credentials](#credentials)
+- [Buckets and users](#buckets-and-users)
 - [TLS](#tls)
 - [Logging / extra environment](#logging--extra-environment)
 - [systemd](#systemd)
@@ -91,6 +92,21 @@ the cluster in `group_vars`, and never inline them. They are rendered into
 
 ---
 
+## Buckets and users
+
+Created once the service runs with write quorum, in one run per play from
+the first host against its own node, by the role-internal module
+`library/rustfs_buckets.py`. The role never deletes a bucket, a user or a
+policy. Both lists are part of the cluster fingerprint. See
+[README, "Buckets and users"](../README.md#buckets-and-users).
+
+| Variable | Default | Description |
+|---|---|---|
+| `rustfs_buckets` | `[]` | Buckets to create when missing. S3 bucket names: 3 to 63 characters of `a-z 0-9 . -`, starting and ending with a letter or digit, no `..`, not an IP address, unique. |
+| `rustfs_users` | `[]` | One IAM user per bucket consumer: a list of dicts with `access_key` (the user name, 3 to 128 characters of `A-Z a-z 0-9 . _ -`, unique, not `rustfs_access_key`), `secret_key` (at least 8 characters without surrounding whitespace, not `rustfs_secret_key`; from Ansible Vault) and `bucket` (one of `rustfs_buckets`). The role writes the canned policy `<bucket>-readwrite` (list the bucket, read, write and delete its objects, multipart uploads; no bucket policy, versioning, lifecycle, object lock or bucket deletion) and makes it the only policy of the user; a policy or an attachment changed by hand is put back. A changed `secret_key` is applied on the next run and the old one stops working at once. A user disabled by hand is enabled again on the next run: to revoke a key, rotate `secret_key`, or remove the user from `rustfs_users` and delete it by hand. |
+
+---
+
 ## TLS
 
 TLS is **on by default** and covers the S3, console and internode traffic with
@@ -98,8 +114,9 @@ one certificate per node. Two modes:
 
 - **BYO (production, `rustfs_tls_generate_certs: false`, the default):** place
   `rustfs_cert.pem` (full chain, leaf first), `rustfs_key.pem` and `ca.crt` in
-  `rustfs_tls_dir` before the run. The role never creates or copies them; it
-  checks them (see [Notes](#notes)) and sets their owner and mode.
+  `rustfs_tls_dir` before the run, or pass them as `rustfs_tls_*_content` and
+  the role writes them before its checks. Either way it checks them (see
+  [Notes](#notes)) and sets their owner and mode.
 - **Generated (dev/test, `rustfs_tls_generate_certs: true`):** the role builds
   a private CA on the first cluster host and a node certificate per host with
   `community.crypto`. **The CA private key is copied to every node.**
@@ -118,6 +135,9 @@ renewal that keeps every name restarts nothing.
 |---|---|---|
 | `rustfs_tls_enabled` | `true` | TLS on the S3, console and internode traffic. Decide before the first bootstrap: it changes the volume scheme (`https://` vs `http://`), which is part of the immutable layout. |
 | `rustfs_tls_generate_certs` | `false` | Generate a private CA (ECC P-384, 10 years, renewed 90 days before expiry) and node certificates (SANs: `rustfs_node_address`, `inventory_hostname`, `localhost`, `127.0.0.1` and `rustfs_tls_extra_sans`; EKU serverAuth and clientAuth). Dev/test only. Requires `rustfs_tls_enabled`. |
+| `rustfs_tls_cert_content` | `""` | PEM content of the node certificate (full chain, leaf first). When set, the role writes it to `rustfs_cert.pem` in `rustfs_tls_dir` (`root`, `0644`, `no_log`) right after validation, before the preflight check that reads it. Empty: the file must already be there. Only with `rustfs_tls_enabled`; not allowed with `rustfs_tls_generate_certs`. |
+| `rustfs_tls_key_content` | `""` | **Secret.** PEM content of the node private key, written to `rustfs_key.pem` (`root`, `0640`; `tls_byo.yml` then sets the group `rustfs_group`) the same way. Source it from Ansible Vault. |
+| `rustfs_tls_ca_content` | `""` | PEM content of the CA certificate, written to `ca.crt` (`root`, `0644`) the same way. |
 | `rustfs_tls_cert_validity` | `"+825d"` | Validity of generated node certificates (community.crypto relative time). A node certificate is re-signed 30 days before it expires, when its SANs or key change, or when the CA changes. |
 | `rustfs_tls_extra_sans` | `[]` | Extra SANs for generated certificates, already prefixed (`"DNS:s3.example.com"`, `"IP:10.0.0.10"`), for example a load balancer name. |
 | `rustfs_tls_trust_system_ca` | `false` | Also trust the OS CA store for outbound and peer connections (`RUSTFS_TRUST_SYSTEM_CA`), in addition to `ca.crt` (and `public.crt`) in `rustfs_tls_dir`, which stay trusted. The role's health probes trust one store: `ca.crt` when it signs the node certificate, else the OS store, so with both `ca.crt` may hold another private CA (for KMS, OIDC or webhook targets). Before any start or restart the role refuses a node certificate that neither store signs. When false, `ca.crt` is required. |

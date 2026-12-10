@@ -98,7 +98,13 @@ Breaking changes: append `!` after the type (e.g. `feat!:`) and add a
 - `notify:` handlers; never `when: result.changed`.
 - Explicit quoted-octal `mode:` on every file/directory task.
 - Bracket access (`result['stdout']`); never dot-notation.
-- `no_log: true` on every task touching secrets, tokens, or keys.
+- `no_log: true` on every task touching secrets, tokens, or keys. Two
+  exceptions, each explained in a comment at the task: an `assert` whose
+  condition and `fail_msg` show no value (`tasks/validate.yml`), and a call
+  of a role-internal module whose secret options are marked `no_log` in its
+  `argument_spec` (`tasks/buckets.yml`), so a failure still shows the
+  RustFS error; the buckets Molecule scenario greps its log for the test
+  secrets.
 - `changed_when:` / `failed_when:` on every `command`/`shell` task.
 - Any new variable must have a matching entry in `meta/argument_specs.yml` and a comment in `defaults/main.yml`.
 - `ansible-lint --profile production` and `yamllint .` must both be clean (0 violations).
@@ -117,7 +123,7 @@ in the same commit too.
 ### Variable count check
 
 `defaults/main.yml`, `meta/argument_specs.yml` and `docs/CONFIGURATION.md`
-must list the same public variables. Expected output: no diff, then `44`.
+must list the same public variables. Expected output: no diff, then `46`.
 
 ```bash
 diff <(grep -oE '^rustfs_[a-z0-9_]+' defaults/main.yml | sort) \

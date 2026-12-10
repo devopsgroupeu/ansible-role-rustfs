@@ -94,9 +94,11 @@ sequenceDiagram
     participant N1 as rustfs1 (CA host in generated mode)
     participant Nx as rustfs2..4
 
-    Note over Ctrl,Nx: 1. Guards (tag always, read only, render mode too)
+    Note over Ctrl,Nx: 1. Guards (tag always, render mode too; read only but for TLS content)
     Ctrl->>N1: validate.yml: variables, play shape, cluster fingerprint
     Ctrl->>Nx: validate.yml
+    Ctrl->>N1: tls_content.yml: write the TLS files given as content (the only write here)
+    Ctrl->>Nx: tls_content.yml
     Ctrl->>N1: preflight.yml: systemd, glibc, mounts, extra paths, probe MainPID, /proc/PID/exe and environ, layout, binary, first bootstrap, BYO files, cluster-wide changes, IAM key change
     Ctrl->>Nx: preflight.yml
 
@@ -124,14 +126,27 @@ sequenceDiagram
     Ctrl->>N1: enable the unit at boot
     Ctrl->>N1: GET /minio/health/cluster until 200 (write quorum)
     Ctrl->>Nx: same gate on every host
+
+    Note over Ctrl,Nx: 4. Buckets and users (only with rustfs_buckets or rustfs_users)
+    Ctrl->>N1: once per play: create missing buckets, write the bucket policies, create users or reset their secrets, attach only their policy
 ```
 
 **Notes:**
 
+- **Buckets and users last, once.** With write quorum reached, the first
+  host runs the role-internal module `library/rustfs_buckets.py` against
+  its own node: S3 requests for the buckets, the native admin API
+  (`/rustfs/admin/v3`, plain JSON, SigV4-signed like S3) for policies and
+  users. It compares before it writes (a missing bucket, a policy document
+  that differs, a user secret that does not authenticate or a disabled
+  user, another policy attachment), so a second run changes nothing, and it
+  never deletes.
 - **Guards first, and read only.** `validate.yml` (variables and the play
   shape) and `preflight.yml` (the host and the running process) run before
   anything is touched and are tagged `always`. A host that fails one is left
-  exactly as it was. The guards that compare hosts (one cluster
+  exactly as it was, except for the TLS files passed as
+  `rustfs_tls_*_content` (`tls_content.yml` writes them between the two).
+  The guards that compare hosts (one cluster
   configuration, first bootstrap, cluster-wide changes, IAM key change) read
   facts the other hosts set in the same run: `validate.yml` resets them
   first, so a host whose run stopped early (also a rescued failure) never

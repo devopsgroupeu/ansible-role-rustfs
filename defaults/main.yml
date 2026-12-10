@@ -159,6 +159,26 @@ rustfs_rpc_secret: ""
 rustfs_iam_master_key: ""
 
 # ==============================================================================
+# Buckets and users
+# ==============================================================================
+
+# Buckets to create once the service runs (S3 bucket names: 3 to 63
+# characters of a-z, 0-9, "." and "-"). Created once per play from the first
+# host; never deleted by the role.
+rustfs_buckets: []
+
+# One IAM user per bucket consumer, each limited to its bucket:
+#   - access_key: loki            # 3 to 128 characters of [A-Za-z0-9._-]
+#     secret_key: "{{ vault_rustfs_loki_secret_key }}"  # 8 or more characters
+#     bucket: loki-chunks         # must be in rustfs_buckets
+# The role writes the canned policy "<bucket>-readwrite" (list the bucket,
+# read, write and delete its objects) and makes it the only policy of the
+# user. A changed secret_key is applied on the next run; a user disabled by
+# hand is enabled again. Never deleted by the role. Source the secrets from
+# Ansible Vault.
+rustfs_users: []
+
+# ==============================================================================
 # TLS
 # ==============================================================================
 
@@ -170,6 +190,14 @@ rustfs_tls_enabled: true
 # only: the CA key is copied to every node. Production places its own
 # rustfs_cert.pem, rustfs_key.pem and ca.crt in rustfs_tls_dir.
 rustfs_tls_generate_certs: false
+
+# BYO TLS as content (PEM text, for example from Ansible Vault): the role
+# writes each non-empty one to rustfs_cert.pem, rustfs_key.pem and ca.crt in
+# rustfs_tls_dir before its checks, with the BYO owners and modes. Empty: the
+# file must already be there. Not allowed with rustfs_tls_generate_certs.
+rustfs_tls_cert_content: ""
+rustfs_tls_key_content: ""
+rustfs_tls_ca_content: ""
 
 # Validity of generated certificates (community.crypto relative time).
 rustfs_tls_cert_validity: "+825d"

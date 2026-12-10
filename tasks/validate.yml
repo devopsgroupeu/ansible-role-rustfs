@@ -405,6 +405,68 @@
   tags: always
 
 # ------------------------------------------------------------------------------
+# Buckets and users (rule 16b). Messages name users by access key only.
+# ------------------------------------------------------------------------------
+
+- name: Validate rustfs_buckets
+  vars:
+    __rustfs_bad_buckets: >-
+      {{ (rustfs_buckets | reject('string') | list)
+         + (rustfs_buckets | select('string') | reject('match', '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$') | list)
+         + (rustfs_buckets | select('string') | select('search', '[.][.]|^[0-9.]+$') | list)
+         if rustfs_buckets is not string and rustfs_buckets is iterable else [] }}
+  ansible.builtin.assert:
+    that:
+      - rustfs_buckets is not string
+      - rustfs_buckets is iterable and rustfs_buckets is not mapping
+      - __rustfs_bad_buckets | length == 0
+      - rustfs_buckets | unique | length == rustfs_buckets | length
+    fail_msg: >-
+      rustfs_buckets must be a list of unique S3 bucket names: 3 to 63
+      characters of a-z, 0-9, "." and "-", starting and ending with a letter
+      or digit, no "..", not an IP address. Refused: {{ __rustfs_bad_buckets }}.
+    quiet: true
+  tags: always
+
+- name: Validate rustfs_users
+  vars:
+    __rustfs_user_list: "{{ rustfs_users if (rustfs_users is not string and rustfs_users is iterable and rustfs_users is not mapping) else [] }}"
+    __rustfs_user_names: "{{ __rustfs_user_list | select('mapping') | map(attribute='access_key', default='') | list }}"
+    __rustfs_bad_users: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for u in __rustfs_user_list -%}
+      {%-   if u is not mapping or (u | list | difference(['access_key', 'secret_key', 'bucket']) | length > 0) -%}
+      {%-     set ns.out = ns.out + ['item ' ~ loop.index ~ ': not a dict of access_key, secret_key and bucket'] -%}
+      {%-   else -%}
+      {%-     set name = u['access_key'] | default('') -%}
+      {%-     set secret = u['secret_key'] | default('') -%}
+      {%-     if name is not string or name is not match('^[A-Za-z0-9._-]{3,128}$') or name == rustfs_access_key -%}
+      {%-       set ns.out = ns.out + ['item ' ~ loop.index ~ ': access_key is not 3 to 128 characters of [A-Za-z0-9._-] or is the root access key'] -%}
+      {%-     elif __rustfs_user_names | select('equalto', name) | list | length > 1 -%}
+      {%-       set ns.out = ns.out + [name ~ ': access_key is not unique'] -%}
+      {%-     elif secret is not string or secret | length < 8 or secret is search('^\\s|\\s$') or secret == rustfs_secret_key -%}
+      {%-       set ns.out = ns.out + [name ~ ': secret_key is shorter than 8 characters, has surrounding whitespace or is the root secret key'] -%}
+      {%-     elif u['bucket'] | default('') not in (rustfs_buckets if rustfs_buckets is not string else []) -%}
+      {%-       set ns.out = ns.out + [name ~ ': bucket is not in rustfs_buckets'] -%}
+      {%-     endif -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+  ansible.builtin.assert:
+    that:
+      - rustfs_users is not string
+      - rustfs_users is iterable and rustfs_users is not mapping
+      - __rustfs_bad_users | length == 0
+    fail_msg: >-
+      rustfs_users must be a list of dicts with access_key (3 to 128
+      characters of [A-Za-z0-9._-], unique, not rustfs_access_key),
+      secret_key (8 or more characters without surrounding whitespace, not
+      rustfs_secret_key; the value is not shown) and bucket (one of
+      rustfs_buckets). Refused: {{ __rustfs_bad_users }}.
+    quiet: true
+  tags: always
+
+# ------------------------------------------------------------------------------
 # Extra environment (rule 17)
 # ------------------------------------------------------------------------------
 
@@ -464,6 +526,25 @@
     fail_msg: >-
       rustfs_tls_generate_certs is true but rustfs_tls_enabled is false.
       Enable TLS, or set rustfs_tls_generate_certs: false.
+    quiet: true
+  tags: always
+
+# The role writes the given files or generates its own, never both.
+- name: Validate TLS content is not combined with rustfs_tls_generate_certs
+  vars:
+    __rustfs_tls_content_set: >-
+      {{ {'rustfs_tls_cert_content': rustfs_tls_cert_content,
+          'rustfs_tls_key_content': rustfs_tls_key_content,
+          'rustfs_tls_ca_content': rustfs_tls_ca_content}
+         | dict2items | selectattr('value') | map(attribute='key') | list }}
+  ansible.builtin.assert:
+    that:
+      - not (rustfs_tls_generate_certs | bool) or __rustfs_tls_content_set | length == 0
+    fail_msg: >-
+      {{ __rustfs_tls_content_set | join(', ') }} (the value is not shown)
+      cannot be used with rustfs_tls_generate_certs: true, which would
+      overwrite those files. Keep the content and set
+      rustfs_tls_generate_certs: false, or drop the content variables.
     quiet: true
   tags: always
 
@@ -548,7 +629,8 @@
       {{ [rustfs_version, rustfs_libc, __rustfs_volumes_string, __rustfs_port,
           rustfs_tls_enabled | bool, rustfs_cluster_hosts | sort,
           rustfs_access_key, rustfs_secret_key, rustfs_rpc_secret, rustfs_iam_master_key,
-          rustfs_extra_env | dictsort, rustfs_extra_secret_env | dictsort]
+          rustfs_extra_env | dictsort, rustfs_extra_secret_env | dictsort,
+          rustfs_buckets, rustfs_users]
          | to_json | hash('sha256') }}
   no_log: true
   tags: always
@@ -600,7 +682,8 @@
       of a cluster need identical rustfs_version, rustfs_libc,
       rustfs_volumes, rustfs_address port, rustfs_tls_enabled,
       rustfs_cluster_hosts, credentials (access key, secret key, RPC secret,
-      IAM master key), rustfs_extra_env and rustfs_extra_secret_env. Define
+      IAM master key), rustfs_extra_env, rustfs_extra_secret_env,
+      rustfs_buckets and rustfs_users. Define
       them in group_vars, and run one play per cluster.
     quiet: true
   tags: always

@@ -40,8 +40,9 @@ the inventory name of the node in the output. The block under the heading is
 the message, with `<value>` where the role inserts the actual value.
 
 - The guards in `validate.yml` and `preflight.yml` only read. A host that
-  fails one is left untouched, and they are tagged `always`, so no `--tags`
-  selection skips them.
+  fails one is left untouched, except for the TLS files passed as
+  `rustfs_tls_*_content` (`tls_content.yml`), and they are tagged `always`,
+  so no `--tags` selection skips them.
 - No message shows a secret value: credential messages name the variable
   only.
 - In distributed mode most guards run on every host, so every host reports
@@ -485,6 +486,20 @@ TLS, or set rustfs_tls_generate_certs: false.
 
 **Cause and fix:** as the message says.
 
+### Validate TLS content is not combined with rustfs_tls_generate_certs
+
+**Symptom:** the play stops here with:
+
+```
+<variables> (the value is not shown) cannot be used with
+rustfs_tls_generate_certs: true, which would overwrite those files. Keep the
+content and set rustfs_tls_generate_certs: false, or drop the content
+variables.
+```
+
+**Cause and fix:** as the message says. The message names the content
+variables that are set, never their values.
+
 ### Validate rustfs_ready_retries and rustfs_ready_delay
 
 **Symptom:** the play stops here with:
@@ -793,17 +808,17 @@ whole cluster.
 ```
 TLS is on with operator-supplied material (rustfs_tls_enabled true,
 rustfs_tls_generate_certs false), but these files are missing or not regular
-files: <value>. The role never creates or copies BYO TLS material: place
-rustfs_cert.pem (with a SAN for rustfs_node_address), rustfs_key.pem and,
-unless rustfs_tls_trust_system_ca is true, the CA certificate ca.crt in
-<value> before running the role, or set rustfs_tls_generate_certs: true on
-dev/test hosts.
+files: <value>. Pass them as rustfs_tls_cert_content, rustfs_tls_key_content
+and rustfs_tls_ca_content, or place rustfs_cert.pem (with a SAN for
+rustfs_node_address), rustfs_key.pem and, unless rustfs_tls_trust_system_ca
+is true, the CA certificate ca.crt in <value> before running the role, or
+set rustfs_tls_generate_certs: true on dev/test hosts.
 ```
 
 **Cause:** the certificate material is not on the host yet, has another
 file name, or is a dangling symlink.
 
-**Fix:** place the files in a pre-task
+**Fix:** pass the missing file as content, or place it before the run
 ([INTEGRATION.md](INTEGRATION.md#byo-certificates)).
 
 ### Validate cluster-wide changes include every cluster host

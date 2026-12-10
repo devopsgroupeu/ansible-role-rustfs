@@ -235,6 +235,40 @@ argument_specs:
           no comma. A change needs the old key in
           RUSTFS_IAM_MASTER_KEY_OLD_KEYS (two runs in a cluster).
 
+      # ---- Buckets and users ----
+      rustfs_buckets:
+        type: list
+        elements: str
+        required: false
+        default: []
+        description: Buckets to create once the service runs. Never deleted by the role.
+
+      rustfs_users:
+        type: list
+        elements: dict
+        required: false
+        default: []
+        description: >
+          One IAM user per bucket consumer, limited to listing its bucket and
+          reading, writing and deleting its objects by the canned policy
+          "<bucket>-readwrite". A changed secret_key is applied on the next
+          run; a user disabled by hand is enabled again. Never deleted by the
+          role.
+        options:
+          access_key:
+            type: str
+            required: true
+            description: User name (access key), 3 to 128 characters of [A-Za-z0-9._-].
+          secret_key:
+            type: str
+            required: true
+            no_log: true
+            description: User secret key, 8 or more characters. Source it from Ansible Vault.
+          bucket:
+            type: str
+            required: true
+            description: The only bucket the user may read and write; must be in rustfs_buckets.
+
       # ---- TLS ----
       rustfs_tls_enabled:
         type: bool
@@ -247,6 +281,32 @@ argument_specs:
         required: false
         default: false
         description: Generate a private CA and node certificates. Dev/test only.
+
+      rustfs_tls_cert_content:
+        type: str
+        required: false
+        default: ""
+        no_log: true
+        description: >
+          PEM content of the node certificate. When set, the role writes it to
+          rustfs_cert.pem in rustfs_tls_dir. Not allowed with
+          rustfs_tls_generate_certs.
+
+      rustfs_tls_key_content:
+        type: str
+        required: false
+        default: ""
+        no_log: true
+        description: >
+          PEM content of the node private key, written to rustfs_key.pem.
+          Source it from Ansible Vault.
+
+      rustfs_tls_ca_content:
+        type: str
+        required: false
+        default: ""
+        no_log: true
+        description: PEM content of the CA certificate, written to ca.crt.
 
       rustfs_tls_cert_validity:
         type: str
