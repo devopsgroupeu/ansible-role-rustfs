@@ -33,7 +33,9 @@ restarts a cluster one node at a time without `serial`.
 - **Egress:** HTTPS from every target to `github.com` and
   `release-assets.githubusercontent.com`, or a mirror
   (`rustfs_download_base_url`, see
-  [docs/INTEGRATION.md](docs/INTEGRATION.md#mirrors-and-egress))
+  [docs/INTEGRATION.md](docs/INTEGRATION.md#mirrors-and-egress)). The
+  download and the package installs retry a failed attempt up to 5 times,
+  10 s apart
 - **Drives:** every data dir is a mounted drive (XFS, one per physical
   disk, in `/etc/fstab` with `nofail`, on a `root:root` mount point); the
   role checks but never formats or mounts
@@ -550,6 +552,7 @@ ansible-role-rustfs/
 |-- examples/{single_node.yml,distributed_cluster.yml}
 |   `-- inventory/rustfs_cluster.yml
 |-- docs/{ARCHITECTURE.md,CONFIGURATION.md,INTEGRATION.md,TROUBLESHOOTING.md}
+|-- .github/scripts/check_tasks.py # CI gate: retries on downloads, no proxy for uri
 `-- .github/workflows/{ci.yml,galaxy.yml,pre-commit.yml,release.yml,release-drafter.yml}
 ```
 

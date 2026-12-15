@@ -546,7 +546,10 @@ before it installs it, and records the binary's SHA-256 next to it
 or with another digest, is downloaded and verified again, so copying a
 binary into `rustfs_bin_dir` by hand does not skip the verification.
 Package dependencies (`unzip`, `ca-certificates`, `python3-cryptography`)
-come from the OS repositories.
+come from the OS repositories. The download (with `SHA256SUMS`, when the
+digest comes from there) and the package installs retry a failed attempt
+up to 5 times, 10 s apart, so a transient 5xx or connection reset from
+GitHub, the mirror or the OS repositories does not fail the run.
 
 Behind an HTTP proxy, set `https_proxy` (and `no_proxy`) in the play's
 `environment:` for the download. The role's health probes go straight to

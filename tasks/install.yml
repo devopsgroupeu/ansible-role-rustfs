@@ -10,6 +10,8 @@
 # publishes no signature, so the SHA-256 of the zip (__rustfs_checksum_arg)
 # is the integrity control, and the extracted binary must report the
 # expected version, run as the service user, before it is installed.
+# The download and the package installs retry a transient network error
+# (until/retries/delay); .github/scripts/check_tasks.py enforces it in CI.
 # The rustfs symlink is not switched here: service.yml switches it per node
 # right before that node starts or restarts, so an aborted rollout leaves
 # the nodes it did not reach on their old binary, also for a crash restart.
@@ -42,6 +44,10 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+  register: __rustfs_deps_apt
+  until: __rustfs_deps_apt is succeeded
+  retries: 5
+  delay: 10
   when: ansible_facts['os_family'] == 'Debian'
   tags: install
 
@@ -49,6 +55,10 @@
   ansible.builtin.dnf:
     name: "{{ __rustfs_pkg_deps['RedHat'] }}"
     state: present
+  register: __rustfs_deps_dnf
+  until: __rustfs_deps_dnf is succeeded
+  retries: 5
+  delay: 10
   when: ansible_facts['os_family'] == 'RedHat'
   tags: install
 
@@ -97,6 +107,10 @@
         checksum: "{{ __rustfs_checksum_arg }}"
         timeout: 300
         mode: "0600"
+      register: __rustfs_download
+      until: __rustfs_download is succeeded
+      retries: 5
+      delay: 10
 
     # The gnu zip also holds profiling artefacts the server never loads.
     - name: Extract the rustfs binary
